@@ -1,4 +1,16 @@
 # Change Log
+## v0.18.2 - 2026-12-22
+
+### Security
+- Fix use-after-free of the client properties returned by `amqp_get_client_properties` after login; the memory could be freed or overwritten with peer-controlled data (#916)
+
+### Added
+- Add `fuzz_client` OSS-Fuzz fuzzer target for the client process (#914)
+
+### Fixed
+- Fix `amqp_read_message` and `amqp_consume_message` dropping frames queued for other channels (#916)
+- Fix unused parameter warnings in the OpenSSL engine API stubs when the engine API is unavailable (#915)
+
 ## v0.18.1 - 2026-10-12
 
 ### Security
