@@ -896,15 +896,21 @@ int amqp_simple_wait_frame_on_channel(amqp_connection_state_t state,
                                       amqp_frame_t *decoded_frame) {
   amqp_frame_t *frame_ptr;
   amqp_link_t *cur;
+  amqp_link_t *prev = NULL;
   int res;
 
-  for (cur = state->first_queued_frame; NULL != cur; cur = cur->next) {
+  for (cur = state->first_queued_frame; NULL != cur;
+       prev = cur, cur = cur->next) {
     frame_ptr = cur->data;
 
     if (channel == frame_ptr->channel) {
-      state->first_queued_frame = cur->next;
-      if (NULL == state->first_queued_frame) {
-        state->last_queued_frame = NULL;
+      if (NULL == prev) {
+        state->first_queued_frame = cur->next;
+      } else {
+        prev->next = cur->next;
+      }
+      if (cur == state->last_queued_frame) {
+        state->last_queued_frame = prev;
       }
 
       *decoded_frame = *frame_ptr;
@@ -1354,10 +1360,18 @@ static amqp_rpc_reply_t amqp_login_inner(amqp_connection_state_t state,
     default_table.num_entries =
         sizeof(default_properties) / sizeof(amqp_table_entry_t);
 
-    res = amqp_merge_capabilities(&default_table, client_properties,
-                                  &state->client_properties, channel_pool);
-    if (AMQP_STATUS_OK != res) {
-      goto error_res;
+    /* Store client properties in properties_pool (matching server_properties)
+     * rather than channel 0's pool, which is recycled by amqp_release_buffers()
+     * below and reused for subsequent channel 0 frames. */
+    {
+      amqp_table_t merged_properties = amqp_empty_table;
+      res =
+          amqp_merge_capabilities(&default_table, client_properties,
+                                  &merged_properties, &state->properties_pool);
+      if (AMQP_STATUS_OK != res) {
+        goto error_res;
+      }
+      state->client_properties = merged_properties;
     }
 
     s.client_properties = state->client_properties;
