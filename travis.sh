@@ -36,14 +36,16 @@ build_format() {
 }
 
 build_coverage() {
+  sudo apt install -y gcovr
   mkdir $PWD/_build && cd $PWD/_build
   cmake .. -GNinja -DBUILD_EXAMPLES=ON -DBUILD_TOOLS=ON -DCMAKE_BUILD_TYPE=Coverage -DCMAKE_INSTALL_PREFIX=$PWD/../_install \
-    -DCMAKE_C_FLAGS="-Wall -Wextra -Wstrict-prototypes -Wno-unused-function -Werror -fprofile-arcs -ftest-coverage"
+    -DCMAKE_C_FLAGS="-Wall -Wextra -Wstrict-prototypes -Wno-unused-function -Wno-implicit-fallthrough -Werror -fprofile-arcs -ftest-coverage"
   cmake --build . --target install
   ctest -V .
-  
-  pip install --user cpp-coveralls
-  coveralls --exclude tests --build-root . --root .. --gcov-options '\-lp'
+
+  # Only look at these directories: this leaves out the tests themselves and
+  # CMake's compiler checks, which gcovr can't process.
+  gcovr --root .. --print-summary --lcov coverage.info librabbitmq tools examples
 }
 
 build_asan() {

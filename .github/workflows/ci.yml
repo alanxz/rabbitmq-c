@@ -20,6 +20,8 @@ jobs:
             config: cmake
           - compiler: clang
             config: cmake
+          - compiler: gcc
+            config: coverage
           - compiler: clang
             config: asan
           - compiler: clang
@@ -46,6 +48,14 @@ jobs:
       env:
         CC: ${{ matrix.compiler }}
       run: ./travis.sh ${{ matrix.config }}
+
+    - name: Upload Coverage to Coveralls
+      # Only master feeds the badge in README.md.
+      if: matrix.config == 'coverage' && github.event_name == 'push'
+      uses: coverallsapp/github-action@v2
+      with:
+        file: _build/coverage.info
+        format: lcov
 
   build-macox:
     runs-on: macos-latest
