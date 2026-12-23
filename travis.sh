@@ -37,13 +37,13 @@ build_format() {
 
 build_coverage() {
   mkdir $PWD/_build && cd $PWD/_build
-  cmake .. -GNinja -DBUILD_EXAMPLES=ON -DBUILD_TOOLS=ON -DCMAKE_BUILD_TYPE=Coverage -DCMAKE_INSTALL_PREFIX=$PWD/../_install \
-    -DCMAKE_C_FLAGS="-Wall -Wextra -Wstrict-prototypes -Wno-unused-function -Werror -fprofile-arcs -ftest-coverage"
-  cmake --build . --target install
+  cmake .. -GNinja -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON -DBUILD_EXAMPLES=OFF -DBUILD_TOOLS=OFF \
+    -DCMAKE_BUILD_TYPE=Coverage -DCMAKE_INSTALL_PREFIX=$PWD/../_install \
+    -DCMAKE_C_FLAGS="-Wall -Wextra -Wstrict-prototypes -Wno-unused-function -Wno-implicit-fallthrough -Werror -O0 -g --coverage"
+  cmake --build .
   ctest -V .
-  
-  pip install --user cpp-coveralls
-  coveralls --exclude tests --build-root . --root .. --gcov-options '\-lp'
+  cd ..
+  gcovr --root . --filter librabbitmq/ --lcov coverage.lcov --txt - _build
 }
 
 build_asan() {
