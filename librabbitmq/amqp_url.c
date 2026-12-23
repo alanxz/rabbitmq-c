@@ -41,8 +41,8 @@ static char find_delim(char **pp, int colon_and_at_sign_are_delims) {
           *to++ = ch;
           break;
         }
+        AMQP_FALLTHROUGH;
 
-      /* fall through */
       case 0:
       case '/':
       case '?':

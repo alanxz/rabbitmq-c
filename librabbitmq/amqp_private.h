@@ -45,6 +45,17 @@
 #define AMQP_UNUSED
 #endif
 
+/* Marks an intentional fall through to the next case in a switch. Clang does
+ * not recognize the comment form. */
+#if defined(__has_attribute)
+#if __has_attribute(__fallthrough__)
+#define AMQP_FALLTHROUGH __attribute__((__fallthrough__))
+#endif
+#endif
+#ifndef AMQP_FALLTHROUGH
+#define AMQP_FALLTHROUGH ((void)0)
+#endif
+
 #if (defined(_MSC_VER) && (_MSC_VER <= 1800)) || \
     (defined(__BORLANDC__) && (__BORLANDC__ <= 0x0564))
 #define inline __inline
