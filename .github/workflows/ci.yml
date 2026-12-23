@@ -74,3 +74,29 @@ jobs:
         cmake -S . -B build/ -DBUILD_EXAMPLES=ON -DCMAKE_C_FLAGS=" /W4"
         cmake --build build/ --config Debug --target INSTALL
         ctest -V ./build/
+
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        submodules: true
+    - name: Install Prerequisites
+      shell: bash
+      run: |
+        sudo apt update
+        sudo apt install -y ninja-build gcovr
+
+    - name: Configure, Build, Test & Collect Coverage
+      shell: bash
+      env:
+        CC: gcc
+      run: ./travis.sh coverage
+
+    - name: Upload Coverage to Coveralls
+      if: github.repository == 'alanxz/rabbitmq-c' && github.event_name == 'push' && github.ref == 'refs/heads/master'
+      uses: coverallsapp/github-action@v2
+      with:
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+        file: coverage.lcov
+        format: lcov
