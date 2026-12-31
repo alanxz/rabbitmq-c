@@ -242,11 +242,26 @@ start_connect:
       goto error_out3;
     }
 
-    if (1 != X509_check_host(cert, host, strlen(host),
-                             X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS, NULL)) {
-      self->internal_error = 0;
-      status = AMQP_STATUS_SSL_HOSTNAME_VERIFY_FAILED;
-      goto error_out4;
+    /* If the peer address is an IP literal, match iPAddress SANs only.
+     * X509_check_host() looks at DNS names, so it rejects a certificate that
+     * correctly identifies the host by IP and accepts a DNS SAN whose text
+     * happens to be the same as the address. X509_check_ip_asc() returns
+     * >= 0 when host is an IP address and < 0 when it is not. */
+    {
+      int ip_check = X509_check_ip_asc(cert, host, 0);
+      int host_ok;
+      if (ip_check >= 0) {
+        host_ok = (ip_check == 1);
+      } else {
+        host_ok =
+            (1 == X509_check_host(cert, host, strlen(host),
+                                  X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS, NULL));
+      }
+      if (!host_ok) {
+        self->internal_error = 0;
+        status = AMQP_STATUS_SSL_HOSTNAME_VERIFY_FAILED;
+        goto error_out4;
+      }
     }
   }
 
