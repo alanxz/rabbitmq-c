@@ -267,6 +267,13 @@ amqp_rpc_reply_t amqp_read_message(amqp_connection_state_t state,
       goto error_out2;
     }
 
+    if (0 == frame.payload.body_fragment.len) {
+      /* Empty body frames carry no data. Skip them before touching the
+       * (possibly still unallocated) body buffer: memcpy(NULL, ..., 0)
+       * and NULL + 0 are undefined behaviour. */
+      continue;
+    }
+
     if (frame.payload.body_fragment.len > message->body.len - body_read) {
       ret.reply_type = AMQP_RESPONSE_LIBRARY_EXCEPTION;
       ret.library_error = AMQP_STATUS_BAD_AMQP_DATA;

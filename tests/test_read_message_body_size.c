@@ -101,7 +101,7 @@ static void test_oversized_body_size_not_allocated_up_front(void) {
 /* A body larger than the initial buffer, delivered in several fragments,
  * must still be reassembled exactly. */
 static void test_large_body_reassembled_across_fragments(void) {
-  enum { BODY_SIZE = 200000, FRAGMENT_SIZE = 70000 };
+  enum { BODY_SIZE = 400000, FRAGMENT_SIZE = 70000 };
   amqp_connection_state_t state = amqp_new_connection();
   amqp_message_t message;
   amqp_rpc_reply_t reply;
@@ -118,10 +118,11 @@ static void test_large_body_reassembled_across_fragments(void) {
   }
 
   queue_header(state, BODY_SIZE);
-  queue_body(state, expected, FRAGMENT_SIZE);
-  queue_body(state, expected + FRAGMENT_SIZE, FRAGMENT_SIZE);
-  queue_body(state, expected + 2 * FRAGMENT_SIZE,
-             BODY_SIZE - 2 * FRAGMENT_SIZE);
+  for (i = 0; i < BODY_SIZE; i += FRAGMENT_SIZE) {
+    size_t chunk =
+        BODY_SIZE - i < FRAGMENT_SIZE ? BODY_SIZE - i : FRAGMENT_SIZE;
+    queue_body(state, expected + i, chunk);
+  }
 
   reply = amqp_read_message(state, 1, &message, 0);
   if (reply.reply_type != AMQP_RESPONSE_NORMAL) {
@@ -200,10 +201,46 @@ static void test_fragment_exceeding_declared_body_size(void) {
   amqp_destroy_connection(state);
 }
 
+/* A 0-length body frame before any non-empty fragment must be skipped:
+ * the body buffer is still unallocated at that point, so falling through
+ * to memcpy(NULL, ..., 0) would be undefined behaviour. */
+static void test_zero_length_fragment_before_body(void) {
+  amqp_connection_state_t state = amqp_new_connection();
+  amqp_message_t message;
+  amqp_rpc_reply_t reply;
+  static const char body[] = "hello";
+
+  if (state == NULL) {
+    fprintf(stderr, "amqp_new_connection failed\n");
+    abort();
+  }
+  memset(&test_properties, 0, sizeof(test_properties));
+
+  queue_header(state, sizeof(body) - 1);
+  queue_body(state, body, 0);
+  queue_body(state, body, sizeof(body) - 1);
+
+  reply = amqp_read_message(state, 1, &message, 0);
+  if (reply.reply_type != AMQP_RESPONSE_NORMAL ||
+      message.body.len != sizeof(body) - 1 ||
+      memcmp(message.body.bytes, body, sizeof(body) - 1) != 0) {
+    fprintf(stderr,
+            "expected AMQP_RESPONSE_NORMAL (%d) with body \"hello\", got "
+            "reply_type=%d library_error=%d body.len=%zu\n",
+            AMQP_RESPONSE_NORMAL, (int)reply.reply_type, reply.library_error,
+            message.body.len);
+    abort();
+  }
+
+  amqp_destroy_message(&message);
+  amqp_destroy_connection(state);
+}
+
 int main(void) {
   test_oversized_body_size_not_allocated_up_front();
   test_large_body_reassembled_across_fragments();
   test_zero_byte_body();
   test_fragment_exceeding_declared_body_size();
+  test_zero_length_fragment_before_body();
   return 0;
 }
