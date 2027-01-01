@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: mit
 
 /* Regression test for TLS hostname verification when the client connects to
- * an IP address. DNS matching must not accept a certificate whose DNS SAN is
- * merely the textual form of that address, and a certificate that identifies
- * the host with an iPAddress SAN must be accepted. */
+ * an IP address. DNS matching must not accept a certificate whose DNS SAN or
+ * subject CN is merely the textual form of that address, and a certificate
+ * that identifies the host with an iPAddress SAN must be accepted. */
 
 #include <rabbitmq-c/amqp.h>
 #include <rabbitmq-c/ssl_socket.h>
@@ -17,242 +17,178 @@
 int main(void) { return 0; }
 #else
 
-#include <arpa/inet.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <openssl/ec.h>
+#include <openssl/evp.h>
+#include <openssl/pem.h>
 #include <openssl/ssl.h>
+#include <openssl/x509.h>
+#include <openssl/x509v3.h>
+#include <poll.h>
+#include <signal.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
-/* Self-signed test certificates. Each one is also its own trust anchor. */
-static const char IP_SAN_CERT[] =
-    "-----BEGIN CERTIFICATE-----\n"
-    "MIIDKjCCAhKgAwIBAgIUPs4quLHiq9o2jf/WvRyIwtGMDX4wDQYJKoZIhvcNAQEL\n"
-    "BQAwHDEaMBgGA1UEAwwRcmFiYml0bXEtYy1pcC1zYW4wHhcNMjYxMjMxMDgxNTIy\n"
-    "WhcNMzYxMjI4MDgxNTIyWjAcMRowGAYDVQQDDBFyYWJiaXRtcS1jLWlwLXNhbjCC\n"
-    "ASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBAL47Hqoi2a5aFlMs1GVA6Bs2\n"
-    "ofc/8eO2DiWtf7Kb51734P75R9KE1hg0WEa/hQbyf3aohyPk/sShSiddlFeaHYli\n"
-    "PjUJ8cecO8CiORy7hG5dJ4dQsZsLM6AfhVQKWUp/k++C6Qjx7Z/3PuAw6jxDLh9T\n"
-    "k1MEEeFu5Ro22EX7ctPtOmXuErq0ZilSW5a9ODsmAKq5/HAONLlbJpbaPDwYFZ9a\n"
-    "7dX9xWs/mTX5UHie9vbYEtz721fKUcSb4Rqe15QpHdRXy0HqJ2wgUZ3FLLYNhUKp\n"
-    "MyRugFaCwWw3/5hQ6TaxYNDSOOwR3LG7QJk5yeVyXRz4CfiwcMhbEhpT3STT9e8C\n"
-    "AwEAAaNkMGIwHQYDVR0OBBYEFAFN5Avkc25hQjzN7Rdgw4MZZ3McMB8GA1UdIwQY\n"
-    "MBaAFAFN5Avkc25hQjzN7Rdgw4MZZ3McMA8GA1UdEQQIMAaHBH8AAAEwDwYDVR0T\n"
-    "AQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEADuKEjGVmyksZsr3AuyHvXNGS\n"
-    "ODo4IQCKMWIum5A0LkF6iSt4X3sFK0GlpFPyBgmiLi4JSQ2HJ5UIcVSCyMKZCAwn\n"
-    "mz2MePqK/64cuzH9IAxlU4CsZ50TnUs+6SAcJf+99eSw44e8orVPoqeNBGPrGZ+N\n"
-    "dBh87DvpIMchOjsSiydqqWGiabmNTaV/DAfvHB+MhJXk+q50U52uayqynw2564l5\n"
-    "pLQSdUyUErAQRb0wzqFpNy1LSU1L8pz0C6FHdQlMCp49EG45FMMeZRyc/sSIlCih\n"
-    "p6aLMuBhbIDzbki5vO+3C2uSm6DcLW6tm90uCHIOwGJ77unz17xIiXgOhQ1QnQ==\n"
-    "-----END CERTIFICATE-----\n";
+/* How long the test server waits for the client before giving up. */
+#define ACCEPT_TIMEOUT_MS 5000
+#define SERVER_TIMEOUT_SEC 30
 
-static const char IP_SAN_KEY[] =
-    "-----BEGIN PRIVATE KEY-----\n"
-    "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC+Ox6qItmuWhZT\n"
-    "LNRlQOgbNqH3P/Hjtg4lrX+ym+de9+D++UfShNYYNFhGv4UG8n92qIcj5P7EoUon\n"
-    "XZRXmh2JYj41CfHHnDvAojkcu4RuXSeHULGbCzOgH4VUCllKf5PvgukI8e2f9z7g\n"
-    "MOo8Qy4fU5NTBBHhbuUaNthF+3LT7Tpl7hK6tGYpUluWvTg7JgCqufxwDjS5WyaW\n"
-    "2jw8GBWfWu3V/cVrP5k1+VB4nvb22BLc+9tXylHEm+EanteUKR3UV8tB6idsIFGd\n"
-    "xSy2DYVCqTMkboBWgsFsN/+YUOk2sWDQ0jjsEdyxu0CZOcnlcl0c+An4sHDIWxIa\n"
-    "U90k0/XvAgMBAAECggEAA+WVIroVCHfK9kg4T5ytRIVxeu2h6F692nK7524/Jphg\n"
-    "UQjNOlhDRHqqBkT9Fh/YkZcxMYCK4X9GVBkcJVFAYqSTDqYWAFdIeBE6p0aGF3as\n"
-    "DR8PjFQF6jVLF2Yg3yBO6PyfBnJiQkEf1hraaYKcysJ9BZnTPfF2GvvdoU1d1E6C\n"
-    "MIGySv8otYAc3ZlhmoevGX69pxjnylyJzhNkcKcjYE4tIB9g3fpHT8Ng9vttPKho\n"
-    "9O7Lk0VpSKYx3jzc3+VOrYW1Jx+LJ+xISaXpJy9D7G/VZayo0qn5nzA/1Zru21U8\n"
-    "QpjJqJnefNBz1enp1TpmPtARSIrT7jr2WTkW8PJutQKBgQDr9prrVjP2mODGOX6b\n"
-    "OsMfVo1/BVi/nS48GEyG5wmVuytmqRa7it/6CPZPm98R0zVS872Auprg8mY1eRPC\n"
-    "rYoL/msiwy2GPlC5KfYT7wViUH/hqMsL5U2Hw9Mw5HP2AkqmpzWC/yxCaH+v8GeM\n"
-    "8CtTEa4EOiiJ6Nb6FljjC6D1YwKBgQDOYmE1LkKEmt7HSMs1MDHAyD0NOirZE1dQ\n"
-    "A7ZSc41NXpkWa9RB92tLQ8NFD2XxhJK1vT3gLdNT0yrMQHBEtuoXflMewSeNi1sL\n"
-    "WxOv+cVHhQnKeT58S0ygHze0grWs4pP/go835rG35zrefHBFs+wV6/TciNSoyvEn\n"
-    "I9ZVVg2ZBQKBgQDohXFx+Ndp6IqPK3b0drpytjLm+ZjT8YrvEy7OPPt3/iItnvBU\n"
-    "zOwbkxtNpZbzFMNWQ/P412npw1Qu22o6jBId8Y8XiWfiAqQ/Yvcn+4C9uf/amh/E\n"
-    "UCjPYYxKgMU4pldz1A/qT5QIuLsi3+7atoyq5iAp8DmkdLrrZHwg+IObawKBgFho\n"
-    "mE+Zs3DujsQ7kKEGNinpHQ4Pfs9ik6J5FJ8ZVMxx245ZPqHLhTDGpF1vDTJ6ogYs\n"
-    "PNdNiht8d/brG6yz1m+d86lXAMSHj8a7iyF1E2dhvCH58iR4dSiadthircSTguaP\n"
-    "XR6LOlIXQYaRM98IBfgWDdxy2PY9iTRFC8mehVCpAoGAEYk9TR1gdJ8eyYaofd/H\n"
-    "E5R924S01sS8kVmHyHfG4Yud0UceEDQDIYc+lOVN8+Lp3+Pn2npCol0vzvx7orCB\n"
-    "S6mCObF44BvZz/PaR1JJ1m30AUURkxRoDlyxPvQCiAr/lTtMWmF5wTq0+TU8aEqP\n"
-    "NHN28X9f9sS0MWl6zLhAmcQ=\n"
-    "-----END PRIVATE KEY-----\n";
-
-static const char DNS_IP_CERT[] =
-    "-----BEGIN CERTIFICATE-----\n"
-    "MIIDLzCCAhegAwIBAgIUbBT658JILJn13hHj4DI4huIS3DowDQYJKoZIhvcNAQEL\n"
-    "BQAwHDEaMBgGA1UEAwwRcmFiYml0bXEtYy1kbnMtaXAwHhcNMjYxMjMxMDgxNTIy\n"
-    "WhcNMzYxMjI4MDgxNTIyWjAcMRowGAYDVQQDDBFyYWJiaXRtcS1jLWRucy1pcDCC\n"
-    "ASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBALMbAKUwPCgE8Fl9sK3xNGwo\n"
-    "AVR3l23QxlBMeovZCYPYkqw0vyTL4es/MBLGVWuDJu3r/LmI0N559YQQvoGqL7q4\n"
-    "tEvwj5luc4vPb0Lv7Pk/qAYDz7wDHR6ouCnHBmvIohRe+Y3hD0rg0M/aHewojf97\n"
-    "Iks63DL3tSG+XJp8gapabIEKyxDyQl+FNzuPbpuvf1BNtHku7P1duTE0XeBV3vuT\n"
-    "PZoqEQJ3VUPzI2FqNk1GCP1JVRURuX2yDlowSj1k06830Q/wydlPb65cpQDW/Kcv\n"
-    "BSBkD2UZ7Az8t92CCiPVkdusjkhA1zz/ph0SBR0PehmCs93ffCv/gRWeL1ORNJMC\n"
-    "AwEAAaNpMGcwHQYDVR0OBBYEFJS4z7z3Nq/t5EqpvtnTjH/LpBZEMB8GA1UdIwQY\n"
-    "MBaAFJS4z7z3Nq/t5EqpvtnTjH/LpBZEMBQGA1UdEQQNMAuCCTEyNy4wLjAuMTAP\n"
-    "BgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQA6cxJjsWP6293FfnHJ\n"
-    "abP+8h563aDKVTJZ+lV/kd6N7FWr4UtFUy2VA3WoxW7qcyWHpp3GaJsFK6aHbqjV\n"
-    "41UBPAuE2tOBHp6CrZYIY992dqh5ymAew8PwatrghZaARSWCQ+toUruvXqqcSVax\n"
-    "j3oEZ8y0XGAiNl1daZRHdcG39YuJZvAM2h/qzGiODRTQqsb7gF2Ncwz9lRTN59Mr\n"
-    "OVorOxmpSLs4cBWfrm6Qvy9GpgIXdN7aWQ+kO2RSJsaVZjL37WRvJbEbo2abjUkE\n"
-    "AzB33lxjGlxs/Ss4gSYel0I+SGNzBdNpSpKEloHWalfG07fIexYD0MohaoPEX86j\n"
-    "AMJW\n"
-    "-----END CERTIFICATE-----\n";
-
-static const char DNS_IP_KEY[] =
-    "-----BEGIN PRIVATE KEY-----\n"
-    "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCzGwClMDwoBPBZ\n"
-    "fbCt8TRsKAFUd5dt0MZQTHqL2QmD2JKsNL8ky+HrPzASxlVrgybt6/y5iNDeefWE\n"
-    "EL6Bqi+6uLRL8I+ZbnOLz29C7+z5P6gGA8+8Ax0eqLgpxwZryKIUXvmN4Q9K4NDP\n"
-    "2h3sKI3/eyJLOtwy97UhvlyafIGqWmyBCssQ8kJfhTc7j26br39QTbR5Luz9Xbkx\n"
-    "NF3gVd77kz2aKhECd1VD8yNhajZNRgj9SVUVEbl9sg5aMEo9ZNOvN9EP8MnZT2+u\n"
-    "XKUA1vynLwUgZA9lGewM/Lfdggoj1ZHbrI5IQNc8/6YdEgUdD3oZgrPd33wr/4EV\n"
-    "ni9TkTSTAgMBAAECggEAUl2AGfdJKtQ+ncEGD6/lfjmVhv0qV9eTY5kQICDy1b2y\n"
-    "kdv97ROPtQoNdwzbeoJJVE/anI4VE8K9S/sRSPr1USagz2109EfNfkWqMnu4nFUQ\n"
-    "VZfKH/nEmfVYH+pFgyq0kq6sj/koebRSgsuZSCHMT2mWd0c9vXiZxUdQOcE5Nhfy\n"
-    "sDsVp0KXl+Nd8WEXO8PwNhG9cJv9CBU2xww3pRD7/P75KJOQPy2qOAo+pl215rST\n"
-    "vdGhZ4B55OmCRvDI4Tk6aU4hbUu6vpKzGVngXK0Y2oNwJuRthoFfYYXX787gcEwm\n"
-    "HE0jBFDAWgDOrPMCwTxtQK/g32YQosrQw4vtaTK4kQKBgQDpemJexs++yJd/+fWS\n"
-    "UpjM84HCqKyHB0o5v8Wnvv3nMzFMz/POtPdgbzviDu2Z5D2LQmjbYI5nx0ii/VPr\n"
-    "/LGUl/XEWOKcny0ycdfLeGdCQm+l9CLK+XoYpLjO9CscDMbqveTHzqComFsfMi+F\n"
-    "1eFkzQJrgj16ep1Cy2X7rEWAowKBgQDEYeqY8LPQz0zVnLVqGaxLm+vOUrZKun35\n"
-    "CMBA26giitSM6DlaNABQ7TnWf83Xm0R/j7TizT6eoLOfVZ1j2sLnelzfQ37tYON9\n"
-    "3zlX/RuVyYYGzS8QqGaOIDqfMJKlViJCDKq37NIXm/KWIe79g/q4J9XK3Qy9Oi6U\n"
-    "5JPJJQmLUQKBgQDmbMq5Dy3o9L/Qpjke+DWl0I24OBBOE3vGEuZX779WdsepL3NI\n"
-    "BoI+wokvSdxljUTQM/KY0Gq7MYsWkT5KIVKBfJgp+C9utAo/Ruva/DGsyzS1bIUK\n"
-    "Hb3KpIdgeMozHMkU0+T+7YbR3cvQtg8A311bxpkk0Z0rS+f5DBTSleriUQKBgD4X\n"
-    "O2ZpzGC7+m4boxxNy7UIMnFEo5BTEJtZkfevu6RYQsXecqu7f1IW/097jyiZVfoD\n"
-    "BM0k2aSr6L77Ac1dkHxBqvWIUKxbEvJsTqQsSbl9QxwJadUZeXt8YyyL3gHajvBV\n"
-    "MvD+NpryWqvvRLHxNadeKPGAHJQDvlCjSLqzNCZRAoGANNkJfQWXlZnmhw7KP8fh\n"
-    "sbS3pjDTT+SHJOhvMJDbrYHuXHCrrOm9railN2FYClKnHvxF/TbKzvCZeU92Yf5c\n"
-    "y1sJc+SZo37SZCpmXO7UFjdec9SeOnO6nqhqf9c/4uqQcpfmIjbLeNYt1n5DXwdh\n"
-    "6aScwgEHU+rDPvTZ4Z183IE=\n"
-    "-----END PRIVATE KEY-----\n";
-
-static const char LOCALHOST_CERT[] =
-    "-----BEGIN CERTIFICATE-----\n"
-    "MIIDHzCCAgegAwIBAgIUMEiO1w7z/ScmIK+2fTPDC47sg2gwDQYJKoZIhvcNAQEL\n"
-    "BQAwFDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MTIzMTA4MTUyMloXDTM2MTIy\n"
-    "ODA4MTUyMlowFDESMBAGA1UEAwwJbG9jYWxob3N0MIIBIjANBgkqhkiG9w0BAQEF\n"
-    "AAOCAQ8AMIIBCgKCAQEAxDRhiOrhbgV7FrVQjewt3AZpdn9hk6ljnxfvE4o7DRwN\n"
-    "IcgFaludIw2jVFcW8JPNMY5cKcAZwk5yuLrlqOYjfRDooEa2LVxXZjGlmFpUcV4h\n"
-    "BJfhC9td5vOGruFOtr4UlFjqECIEr054j5gA32bsBv17FDFCzGMcXzoS1YzsMpDG\n"
-    "0qp2o7NSWKzyXU9KKNDTglEs/aqVqd8fZ7UxGZUMo/jDoKOMRZWECyCj6LBlsHVb\n"
-    "+S7qn1h4lyrtpmQvy7BH4+Egi4yRA9+A7hKPAce+js2RxH9Dp3WFhjgoBd2srVCv\n"
-    "COIInrKF8OCVE9yCWksfQEro+pGr6gejQouMErn0ywIDAQABo2kwZzAdBgNVHQ4E\n"
-    "FgQUo00arpzqFSxYy3SyWKS/u/7bjGYwHwYDVR0jBBgwFoAUo00arpzqFSxYy3Sy\n"
-    "WKS/u/7bjGYwFAYDVR0RBA0wC4IJbG9jYWxob3N0MA8GA1UdEwEB/wQFMAMBAf8w\n"
-    "DQYJKoZIhvcNAQELBQADggEBAGyxtvUfBQWSNQSx/YlTI3KnLjO/Wm9CQf+VDwP8\n"
-    "VKI/RMkZczETdmSsJKEPbWV0XNgXBwEjCBnArVJDKiBB9vnwC7YqoAVACJlB4bD8\n"
-    "+fuY1V5yk0ULSAr76Yaz4ucmEIB6XrmY1kOzgI25LMmlOZhX6tecXukajK7i0jsF\n"
-    "11KgZCWzXb4/TJzv0HBxA5LD6vJ5Y6M9mJhnpdMGn8aTGRzBEym0thOES1TPjZZF\n"
-    "khsgrPjVYMULErmEShnkBz91dF/GF7iNrRlbAfDgmyMm/vYNFwJI+mKf/iHcRjxg\n"
-    "SpokVndCjjWP/BeCKlq6T6R+lhsTfeLc7YA3rWfXCfqX7Pc=\n"
-    "-----END CERTIFICATE-----\n";
-
-static const char LOCALHOST_KEY[] =
-    "-----BEGIN PRIVATE KEY-----\n"
-    "MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQDENGGI6uFuBXsW\n"
-    "tVCN7C3cBml2f2GTqWOfF+8TijsNHA0hyAVqW50jDaNUVxbwk80xjlwpwBnCTnK4\n"
-    "uuWo5iN9EOigRrYtXFdmMaWYWlRxXiEEl+EL213m84au4U62vhSUWOoQIgSvTniP\n"
-    "mADfZuwG/XsUMULMYxxfOhLVjOwykMbSqnajs1JYrPJdT0oo0NOCUSz9qpWp3x9n\n"
-    "tTEZlQyj+MOgo4xFlYQLIKPosGWwdVv5LuqfWHiXKu2mZC/LsEfj4SCLjJED34Du\n"
-    "Eo8Bx76OzZHEf0OndYWGOCgF3aytUK8I4giesoXw4JUT3IJaSx9ASuj6kavqB6NC\n"
-    "i4wSufTLAgMBAAECggEAE2jHzJweYIcRRfikzI1fJ1jJCQxmh417tJV7tJf5lH1A\n"
-    "Z/rvXOCi5atSi3mGuZYyzSKzR6a1xaIuDiE1ro9/AOnHIXKCphpwQ5nzXY7Is2L8\n"
-    "6tqSzDH6EuqSBG3MdB55+bI8DAwuy3V8pAkvmOoHvP9JXtYqsKkN+aD3Plc6VxwN\n"
-    "R3wiJgQIxzzRrQ2BUDxhtIk32cqKS39dcudoIh0XI/9KGN1RxuOBXDHFh0KCSnOc\n"
-    "38T7Y/RKUOv7VOLLEVjXZWVWX6GB8cM5GTsDSyGJM4VfGEpkk/JENmVUHDqsn959\n"
-    "oa148PQCiGbaGiQcOuH2tgXLIWyIeV8CLIXBJgnobQKBgQDrUQDozJoTq7etfRwe\n"
-    "YcTLy2tG4z6HBv3M4fMEvYIltVC53YVc15g5/EPswCuBmUnySEY7mALJKzSjYZzE\n"
-    "ei1qKGRZVk2xRWjBOr4YOgob5z8gqpzZ+EiWSnQkDVaRmIfSsmVOLNWki6lHHNdM\n"
-    "fQ3/rttuI3zqUl+eh75E3otJFQKBgQDVc0yTsrlW3s5xlilTBki6+ZZ7ZxjE9XXt\n"
-    "P251qo7u+JBUQTI7gSEggN5l5J608doJi49dWkGwCC/MoGxPyK+pNkhKGgYq+b8u\n"
-    "CQZ06y4t+aIzTeirjFPypjUgHAjzdFM8YF408vyg4kaIfcfaVyqldkm+fFqAKpt/\n"
-    "1dwa9Cv+XwKBgQC7N4Y+sVHAZrVK/Sfa8DQvY9ck3fVIXoKceAPt+IxMTfY8+gZ5\n"
-    "uDmvoIm2GapDgN65OVFPZoCI5qwJdMbR9tadCCfWf/huGmfenErTYZHbY17xMWx7\n"
-    "arLth6zhZg9C5RTix/YbfUY4lLkID+UnQLNbghWoiel/UCwtJ5h0mI4+hQKBgHzk\n"
-    "4RrPCcl9x1gJIBb3Z1kYL2f3dDPS2HTAl9Z7vPSxNmpGV6kfro2BOiBuvDpuBUFu\n"
-    "iq154VOqBqX5/EZWzAn7vCK3xYIh7i52k3OYJMY7+h+A57JxArHJdO5b2RTyrL14\n"
-    "OcdLomxU2iaFSopEVKzKYO33f1DdHW2YahjPZGqLAoGBAIcF20zUyBx3i4+PH2Md\n"
-    "pjfydqWJ7b3XAcPdDnzqXwLl6v4GcWRCDT1rT9/US5hRwiGbg0aef5OB713XRCS6\n"
-    "uFiWL+uNZnJCLK2Mofi5EvZWLlzAWLrAB0/R+b0Dt8Kn9ZIVFd3aw7OF5j1t65LW\n"
-    "5lUtmpWfkBJfHM3sm4jFc7XW\n"
-    "-----END PRIVATE KEY-----\n";
+/* Exit codes of the test server process. */
+#define SERVER_OK 0
+#define SERVER_SETUP_FAILED 2
+#define SERVER_NO_CLIENT 3
 
 static void die(const char *msg) {
   fprintf(stderr, "%s\n", msg);
   abort();
 }
 
-static void write_file(const char *path, const char *contents) {
-  FILE *fp = fopen(path, "w");
-  if (fp == NULL) {
+static EVP_PKEY *make_key(void) {
+  EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_id(EVP_PKEY_EC, NULL);
+  EVP_PKEY *key = NULL;
+
+  if (ctx == NULL || EVP_PKEY_keygen_init(ctx) != 1 ||
+      EVP_PKEY_CTX_set_ec_paramgen_curve_nid(ctx, NID_X9_62_prime256v1) != 1 ||
+      EVP_PKEY_keygen(ctx, &key) != 1) {
+    die("failed to generate test key");
+  }
+  EVP_PKEY_CTX_free(ctx);
+  return key;
+}
+
+static void add_san(X509 *cert, int type, const char *value) {
+  GENERAL_NAMES *names = sk_GENERAL_NAME_new_null();
+  GENERAL_NAME *name = a2i_GENERAL_NAME(NULL, NULL, NULL, type, value, 0);
+
+  if (names == NULL || name == NULL || sk_GENERAL_NAME_push(names, name) <= 0 ||
+      X509_add1_ext_i2d(cert, NID_subject_alt_name, names, 0, 0) != 1) {
+    die("failed to add SAN");
+  }
+  sk_GENERAL_NAME_pop_free(names, GENERAL_NAME_free);
+}
+
+/* Creates a short-lived self-signed certificate, which is also its own trust
+ * anchor. san_type is GEN_IPADD, GEN_DNS, or -1 for a certificate with no
+ * subjectAltName. */
+static X509 *make_cert(EVP_PKEY *key, const char *cn, int san_type,
+                       const char *san) {
+  X509 *cert = X509_new();
+  X509_NAME *name = X509_NAME_new();
+  BASIC_CONSTRAINTS *bc = BASIC_CONSTRAINTS_new();
+
+  if (cert == NULL || name == NULL || bc == NULL) {
+    die("failed to allocate certificate");
+  }
+  bc->ca = 0xff;
+  if (X509_set_version(cert, 2) != 1 ||
+      ASN1_INTEGER_set(X509_get_serialNumber(cert), 1) != 1 ||
+      X509_gmtime_adj(X509_getm_notBefore(cert), -60 * 60) == NULL ||
+      X509_gmtime_adj(X509_getm_notAfter(cert), 24 * 60 * 60) == NULL ||
+      X509_set_pubkey(cert, key) != 1 ||
+      X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC,
+                                 (const unsigned char *)cn, -1, -1, 0) != 1 ||
+      X509_set_subject_name(cert, name) != 1 ||
+      X509_set_issuer_name(cert, name) != 1 ||
+      X509_add1_ext_i2d(cert, NID_basic_constraints, bc, 1, 0) != 1) {
+    die("failed to build certificate");
+  }
+  X509_NAME_free(name);
+  BASIC_CONSTRAINTS_free(bc);
+  if (san_type >= 0) {
+    add_san(cert, san_type, san);
+  }
+  if (X509_sign(cert, key, EVP_sha256()) == 0) {
+    die("failed to sign certificate");
+  }
+  return cert;
+}
+
+/* Writes cert to a new temporary file for amqp_ssl_socket_set_cacert(). */
+static void write_cert(X509 *cert, char *path) {
+  int fd = mkstemp(path);
+  FILE *fp;
+
+  if (fd < 0) {
+    die("mkstemp failed");
+  }
+  fp = fdopen(fd, "w");
+  if (fp == NULL || PEM_write_X509(fp, cert) != 1 || fclose(fp) != 0) {
+    unlink(path);
     die("failed to write temp pem");
   }
-  if (fputs(contents, fp) < 0) {
-    die("failed to write temp pem contents");
-  }
-  fclose(fp);
 }
 
-static void materialize_pem(const char *dir, const char *name, const char *cert,
-                            const char *key, char *cert_path, char *key_path,
-                            size_t path_len) {
-  int n;
+/* Listens on an ephemeral port on one of the addresses host resolves to, so
+ * that the client, which tries every address in turn, can reach it. */
+static int listen_local(const char *host, int *port_out) {
+  struct addrinfo hint;
+  struct addrinfo *list;
+  struct addrinfo *addr;
+  int fd = -1;
 
-  n = snprintf(cert_path, path_len, "%s/%s.crt", dir, name);
-  if (n < 0 || (size_t)n >= path_len) {
-    die("cert path too long");
-  }
-  n = snprintf(key_path, path_len, "%s/%s.key", dir, name);
-  if (n < 0 || (size_t)n >= path_len) {
-    die("key path too long");
-  }
-  write_file(cert_path, cert);
-  write_file(key_path, key);
-}
-
-static int listen_local(int *port_out) {
-  int fd;
-  struct sockaddr_in addr;
-  socklen_t addrlen = sizeof(addr);
-
-  fd = socket(AF_INET, SOCK_STREAM, 0);
-  if (fd < 0) {
+  memset(&hint, 0, sizeof(hint));
+  hint.ai_family = AF_UNSPEC;
+  hint.ai_socktype = SOCK_STREAM;
+  hint.ai_protocol = IPPROTO_TCP;
+  if (getaddrinfo(host, NULL, &hint, &list) != 0) {
     return -1;
   }
-  memset(&addr, 0, sizeof(addr));
-  addr.sin_family = AF_INET;
-  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  addr.sin_port = 0;
-  if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 ||
-      listen(fd, 1) != 0 ||
-      getsockname(fd, (struct sockaddr *)&addr, &addrlen) != 0) {
+  for (addr = list; addr != NULL; addr = addr->ai_next) {
+    struct sockaddr_storage bound;
+    socklen_t bound_len = sizeof(bound);
+
+    fd = socket(addr->ai_family, addr->ai_socktype, addr->ai_protocol);
+    if (fd < 0) {
+      continue;
+    }
+    if (bind(fd, addr->ai_addr, addr->ai_addrlen) == 0 && listen(fd, 1) == 0 &&
+        getsockname(fd, (struct sockaddr *)&bound, &bound_len) == 0) {
+      if (bound.ss_family == AF_INET6) {
+        *port_out = ntohs(((struct sockaddr_in6 *)&bound)->sin6_port);
+      } else {
+        *port_out = ntohs(((struct sockaddr_in *)&bound)->sin_port);
+      }
+      break;
+    }
     close(fd);
-    return -1;
+    fd = -1;
   }
-  *port_out = ntohs(addr.sin_port);
+  freeaddrinfo(list);
   return fd;
 }
 
-static void tls_server(int listen_fd, const char *cert, const char *key) {
+static void tls_server(int listen_fd, X509 *cert, EVP_PKEY *key) {
   SSL_CTX *ctx;
+  struct pollfd pfd;
   int fd;
   SSL *ssl;
 
+  /* The client closes the connection early when it rejects the certificate. */
+  signal(SIGPIPE, SIG_IGN);
+  alarm(SERVER_TIMEOUT_SEC);
+
   ctx = SSL_CTX_new(TLS_server_method());
-  if (ctx == NULL ||
-      SSL_CTX_use_certificate_file(ctx, cert, SSL_FILETYPE_PEM) != 1 ||
-      SSL_CTX_use_PrivateKey_file(ctx, key, SSL_FILETYPE_PEM) != 1) {
-    _exit(2);
+  if (ctx == NULL || SSL_CTX_use_certificate(ctx, cert) != 1 ||
+      SSL_CTX_use_PrivateKey(ctx, key) != 1) {
+    _exit(SERVER_SETUP_FAILED);
   }
 
+  /* Do not wait forever if the client fails before it connects. */
+  pfd.fd = listen_fd;
+  pfd.events = POLLIN;
+  pfd.revents = 0;
+  if (poll(&pfd, 1, ACCEPT_TIMEOUT_MS) <= 0) {
+    _exit(SERVER_NO_CLIENT);
+  }
   fd = accept(listen_fd, NULL, NULL);
   if (fd < 0) {
-    _exit(2);
+    _exit(SERVER_NO_CLIENT);
   }
   ssl = SSL_new(ctx);
   if (ssl == NULL) {
-    _exit(2);
+    _exit(SERVER_SETUP_FAILED);
   }
   SSL_set_fd(ssl, fd);
   SSL_accept(ssl);
@@ -260,7 +196,7 @@ static void tls_server(int listen_fd, const char *cert, const char *key) {
   SSL_free(ssl);
   close(fd);
   SSL_CTX_free(ctx);
-  _exit(0);
+  _exit(SERVER_OK);
 }
 
 static int try_open(const char *host, int port, const char *cacert) {
@@ -275,29 +211,40 @@ static int try_open(const char *host, int port, const char *cacert) {
   if (sock == NULL) {
     die("amqp_ssl_socket_new failed");
   }
-  if (amqp_ssl_socket_set_cacert(sock, cacert) != AMQP_STATUS_OK) {
-    die("amqp_ssl_socket_set_cacert failed");
+  rc = amqp_ssl_socket_set_cacert(sock, cacert);
+  if (rc == AMQP_STATUS_OK) {
+    rc = amqp_socket_open(sock, host, port);
   }
-  rc = amqp_socket_open(sock, host, port);
   amqp_destroy_connection(conn);
   return rc;
 }
 
-static void expect_open(const char *label, const char *host, const char *cert,
-                        const char *key, int expect_ok) {
+/* Connects to host, which is served a certificate with the given subject CN
+ * and subjectAltName. Returns 0 if the case could not run because host has no
+ * usable loopback address. */
+static int expect_open(const char *label, const char *host, const char *cn,
+                       int san_type, const char *san, int expect_ok) {
+  char cacert[] = "/tmp/rabbitmq-c-ssl-hostname-XXXXXX";
+  EVP_PKEY *key;
+  X509 *cert;
   int listen_fd;
   int port;
   pid_t pid;
   int rc;
   int status;
 
-  listen_fd = listen_local(&port);
+  listen_fd = listen_local(host, &port);
   if (listen_fd < 0) {
-    die("failed to listen on loopback");
+    return 0;
   }
+
+  key = make_key();
+  cert = make_cert(key, cn, san_type, san);
+  write_cert(cert, cacert);
 
   pid = fork();
   if (pid < 0) {
+    unlink(cacert);
     die("fork failed");
   }
   if (pid == 0) {
@@ -305,8 +252,20 @@ static void expect_open(const char *label, const char *host, const char *cert,
   }
   close(listen_fd);
 
-  rc = try_open(host, port, cert);
-  waitpid(pid, &status, 0);
+  rc = try_open(host, port, cacert);
+  unlink(cacert);
+  X509_free(cert);
+  EVP_PKEY_free(key);
+
+  if (waitpid(pid, &status, 0) != pid) {
+    die("waitpid failed");
+  }
+  if (!WIFEXITED(status) || WEXITSTATUS(status) != SERVER_OK) {
+    fprintf(stderr,
+            "%s: test server failed (status 0x%x), client got %d (%s)\n", label,
+            (unsigned)status, rc, amqp_error_string2(rc));
+    abort();
+  }
 
   if (expect_ok) {
     if (rc != AMQP_STATUS_OK) {
@@ -319,30 +278,40 @@ static void expect_open(const char *label, const char *host, const char *cert,
             label, rc, amqp_error_string2(rc));
     abort();
   }
+  return 1;
+}
+
+static void require_open(const char *label, const char *host, const char *cn,
+                         int san_type, const char *san, int expect_ok) {
+  if (!expect_open(label, host, cn, san_type, san, expect_ok)) {
+    fprintf(stderr, "%s: failed to listen on %s\n", label, host);
+    abort();
+  }
 }
 
 int main(void) {
-  char dir[] = "/tmp/rabbitmq-c-ssl-hostname-XXXXXX";
-  char ip_cert[256], ip_key[256];
-  char dnsip_cert[256], dnsip_key[256];
-  char local_cert[256], local_key[256];
+  require_open("ip address with iPAddress SAN", "127.0.0.1", "test", GEN_IPADD,
+               "127.0.0.1", 1);
+  require_open("ip address with another iPAddress SAN", "127.0.0.1", "test",
+               GEN_IPADD, "127.0.0.2", 0);
+  require_open("ip address with DNS SAN of the same text", "127.0.0.1", "test",
+               GEN_DNS, "127.0.0.1", 0);
+  require_open("ip address with CN of the same text and no SAN", "127.0.0.1",
+               "127.0.0.1", -1, NULL, 0);
+  require_open("dns hostname still matches DNS SAN", "localhost", "test",
+               GEN_DNS, "localhost", 1);
+  require_open("dns hostname still matches CN without SAN", "localhost",
+               "localhost", -1, NULL, 1);
 
-  if (mkdtemp(dir) == NULL) {
-    die("mkdtemp failed");
+  if (!expect_open("ipv6 address with iPAddress SAN", "::1", "test", GEN_IPADD,
+                   "::1", 1)) {
+    printf("no IPv6 loopback, skipping IPv6 cases\n");
+  } else {
+    require_open("ipv6 address with another iPAddress SAN", "::1", "test",
+                 GEN_IPADD, "::2", 0);
+    require_open("ipv6 address with DNS SAN of the same text", "::1", "test",
+                 GEN_DNS, "::1", 0);
   }
-
-  materialize_pem(dir, "ipsan", IP_SAN_CERT, IP_SAN_KEY, ip_cert, ip_key,
-                  sizeof(ip_cert));
-  materialize_pem(dir, "dnsip", DNS_IP_CERT, DNS_IP_KEY, dnsip_cert, dnsip_key,
-                  sizeof(dnsip_cert));
-  materialize_pem(dir, "localhost", LOCALHOST_CERT, LOCALHOST_KEY, local_cert,
-                  local_key, sizeof(local_cert));
-
-  expect_open("ip address with iPAddress SAN", "127.0.0.1", ip_cert, ip_key, 1);
-  expect_open("ip address with DNS SAN of the same text", "127.0.0.1",
-              dnsip_cert, dnsip_key, 0);
-  expect_open("dns hostname still matches DNS SAN", "localhost", local_cert,
-              local_key, 1);
 
   printf("ssl hostname tests passed\n");
   return 0;

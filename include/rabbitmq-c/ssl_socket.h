@@ -180,8 +180,8 @@ void AMQP_CALL amqp_ssl_socket_set_verify_peer(amqp_socket_t *self,
  *
  * Hostname verification checks the broker cert against the hostname passed to
  * amqp_socket_open(). DNS hostnames are matched against DNS SANs, or the
- * subject CN if the certificate has no SAN. IP address hostnames are matched
- * against iPAddress SANs only. Peer verification is controlled by
+ * subject CN if the certificate has no DNS SAN. IP address hostnames are
+ * matched against iPAddress SANs only. Peer verification is controlled by
  * \amqp_ssl_socket_set_verify_peer
  *
  * \since v0.8.0
