@@ -12,6 +12,7 @@
 #include <rabbitmq-c/amqp.h>
 #include <rabbitmq-c/framing.h>
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -80,7 +81,7 @@ static void test_oversized_body_size_not_allocated_up_front(void) {
   }
   memset(&test_properties, 0, sizeof(test_properties));
 
-  queue_header(state, (uint64_t)1 << 62);
+  queue_header(state, SIZE_MAX);
   queue_body(state, fragment, sizeof(fragment) - 1);
   queue_channel_close(state);
 
@@ -124,8 +125,9 @@ static void test_large_body_reassembled_across_fragments(void) {
 
   reply = amqp_read_message(state, 1, &message, 0);
   if (reply.reply_type != AMQP_RESPONSE_NORMAL) {
-    fprintf(stderr, "expected AMQP_RESPONSE_NORMAL (%d), got reply_type=%d "
-                    "library_error=%d\n",
+    fprintf(stderr,
+            "expected AMQP_RESPONSE_NORMAL (%d), got reply_type=%d "
+            "library_error=%d\n",
             AMQP_RESPONSE_NORMAL, (int)reply.reply_type, reply.library_error);
     abort();
   }
@@ -140,8 +142,68 @@ static void test_large_body_reassembled_across_fragments(void) {
   free(expected);
 }
 
+/* A zero-byte body needs no body frames and must succeed immediately. */
+static void test_zero_byte_body(void) {
+  amqp_connection_state_t state = amqp_new_connection();
+  amqp_message_t message;
+  amqp_rpc_reply_t reply;
+
+  if (state == NULL) {
+    fprintf(stderr, "amqp_new_connection failed\n");
+    abort();
+  }
+  memset(&test_properties, 0, sizeof(test_properties));
+
+  queue_header(state, 0);
+
+  reply = amqp_read_message(state, 1, &message, 0);
+  if (reply.reply_type != AMQP_RESPONSE_NORMAL || message.body.len != 0) {
+    fprintf(stderr,
+            "expected AMQP_RESPONSE_NORMAL (%d) with empty body, got "
+            "reply_type=%d library_error=%d body.len=%zu\n",
+            AMQP_RESPONSE_NORMAL, (int)reply.reply_type, reply.library_error,
+            message.body.len);
+    abort();
+  }
+
+  amqp_destroy_message(&message);
+  amqp_destroy_connection(state);
+}
+
+/* A fragment larger than the declared body_size is a protocol error. */
+static void test_fragment_exceeding_declared_body_size(void) {
+  amqp_connection_state_t state = amqp_new_connection();
+  amqp_message_t message;
+  amqp_rpc_reply_t reply;
+  static const char fragment[] = "hello world";
+
+  if (state == NULL) {
+    fprintf(stderr, "amqp_new_connection failed\n");
+    abort();
+  }
+  memset(&test_properties, 0, sizeof(test_properties));
+
+  queue_header(state, 5);
+  queue_body(state, fragment, sizeof(fragment) - 1);
+
+  reply = amqp_read_message(state, 1, &message, 0);
+  if (reply.reply_type != AMQP_RESPONSE_LIBRARY_EXCEPTION ||
+      reply.library_error != AMQP_STATUS_BAD_AMQP_DATA) {
+    fprintf(stderr,
+            "expected AMQP_STATUS_BAD_AMQP_DATA (%d), got reply_type=%d "
+            "library_error=%d\n",
+            AMQP_STATUS_BAD_AMQP_DATA, (int)reply.reply_type,
+            reply.library_error);
+    abort();
+  }
+
+  amqp_destroy_connection(state);
+}
+
 int main(void) {
   test_oversized_body_size_not_allocated_up_front();
   test_large_body_reassembled_across_fragments();
+  test_zero_byte_body();
+  test_fragment_exceeding_declared_body_size();
   return 0;
 }
