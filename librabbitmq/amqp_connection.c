@@ -255,6 +255,7 @@ int amqp_handle_input(amqp_connection_state_t state, amqp_bytes_t received_data,
 
       /* it's not a protocol header; fall through to process it as a
          regular frame header */
+      AMQP_FALLTHROUGH;
 
     case CONNECTION_STATE_HEADER: {
       amqp_channel_t channel;
@@ -309,8 +310,10 @@ int amqp_handle_input(amqp_connection_state_t state, amqp_bytes_t received_data,
       if (state->inbound_offset < state->target_size) {
         return (int)bytes_consumed;
       }
-    }
+
       /* fall through to process body */
+      AMQP_FALLTHROUGH;
+    }
 
     case CONNECTION_STATE_BODY: {
       amqp_bytes_t encoded;
