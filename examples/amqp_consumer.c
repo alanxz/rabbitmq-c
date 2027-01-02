@@ -142,9 +142,7 @@ int main(int argc, char const *const *argv) {
   }
 
   status = amqp_socket_open(socket, hostname, port);
-  if (status) {
-    die("opening TCP socket");
-  }
+  die_on_error(status, "opening TCP socket");
 
   die_on_amqp_error(amqp_login(conn, "/", 0, 131072, 0, AMQP_SASL_METHOD_PLAIN,
                                "guest", "guest"),
