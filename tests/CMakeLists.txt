@@ -64,3 +64,10 @@ add_test(connection_state test_connection_state)
 add_executable(test_read_message_body_size test_read_message_body_size.c)
 target_link_libraries(test_read_message_body_size rabbitmq-static)
 add_test(read_message_body_size test_read_message_body_size)
+
+if (ENABLE_SSL_SUPPORT)
+  add_executable(test_ssl_hostname test_ssl_hostname.c)
+  target_link_libraries(test_ssl_hostname rabbitmq-static OpenSSL::SSL
+                        OpenSSL::Crypto)
+  add_test(ssl_hostname test_ssl_hostname)
+endif()
