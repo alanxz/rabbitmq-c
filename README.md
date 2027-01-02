@@ -33,6 +33,13 @@ API documentation for v0.8.0+ can viewed from:
 
 <http://alanxz.github.io/rabbitmq-c/docs/0.8.0/>
 
+## Security
+
+To report a security vulnerability, please use
+[GitHub Private Vulnerability Reporting](https://github.com/alanxz/rabbitmq-c/security/advisories/new)
+rather than opening a public issue. See [SECURITY.md](SECURITY.md) for our
+supported versions, scope, and disclosure process.
+
 ## Getting started
 
 ### Building and installing
