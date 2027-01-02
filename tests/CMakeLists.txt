@@ -60,3 +60,7 @@ add_test(handle_input_frame_validation test_handle_input_frame_validation)
 add_executable(test_connection_state test_connection_state.c)
 target_link_libraries(test_connection_state rabbitmq-static)
 add_test(connection_state test_connection_state)
+
+add_executable(test_read_message_body_size test_read_message_body_size.c)
+target_link_libraries(test_read_message_body_size rabbitmq-static)
+add_test(read_message_body_size test_read_message_body_size)

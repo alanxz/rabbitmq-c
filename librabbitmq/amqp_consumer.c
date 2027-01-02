@@ -175,6 +175,7 @@ amqp_rpc_reply_t amqp_read_message(amqp_connection_state_t state,
   amqp_rpc_reply_t ret;
 
   size_t body_read;
+  size_t body_capacity;
   char *body_read_ptr;
   int res;
 
@@ -224,19 +225,22 @@ amqp_rpc_reply_t amqp_read_message(amqp_connection_state_t state,
 
   if (0 == frame.payload.properties.body_size) {
     message->body = amqp_empty_bytes;
+    body_capacity = 0;
   } else {
     if (SIZE_MAX < frame.payload.properties.body_size) {
       ret.reply_type = AMQP_RESPONSE_LIBRARY_EXCEPTION;
       ret.library_error = AMQP_STATUS_NO_MEMORY;
-      goto error_out1;
+      goto error_out3;
     }
-    message->body =
-        amqp_bytes_malloc((size_t)frame.payload.properties.body_size);
-    if (NULL == message->body.bytes) {
-      ret.reply_type = AMQP_RESPONSE_LIBRARY_EXCEPTION;
-      ret.library_error = AMQP_STATUS_NO_MEMORY;
-      goto error_out1;
-    }
+    /* Do not allocate the full body_size up front: it is a peer-controlled
+     * claim in the content header, and a peer that never sends the body
+     * would otherwise force an allocation of that size with a single small
+     * frame. Defer the first allocation until a body fragment actually
+     * arrives and grow the buffer from there, so memory use stays
+     * proportional to data received. */
+    message->body.len = (size_t)frame.payload.properties.body_size;
+    message->body.bytes = NULL;
+    body_capacity = 0;
   }
 
   body_read = 0;
@@ -263,10 +267,51 @@ amqp_rpc_reply_t amqp_read_message(amqp_connection_state_t state,
       goto error_out2;
     }
 
-    if (body_read + frame.payload.body_fragment.len > message->body.len) {
+    if (0 == frame.payload.body_fragment.len) {
+      /* Empty body frames carry no data. Skip them before touching the
+       * (possibly still unallocated) body buffer: memcpy(NULL, ..., 0)
+       * and NULL + 0 are undefined behaviour. */
+      continue;
+    }
+
+    if (frame.payload.body_fragment.len > message->body.len - body_read) {
       ret.reply_type = AMQP_RESPONSE_LIBRARY_EXCEPTION;
       ret.library_error = AMQP_STATUS_BAD_AMQP_DATA;
       goto error_out2;
+    }
+
+    if (body_read + frame.payload.body_fragment.len > body_capacity) {
+      size_t needed = body_read + frame.payload.body_fragment.len;
+      size_t new_capacity = body_capacity;
+      char *new_body;
+
+      if (0 == new_capacity) {
+        /* First fragment: size for a typical single frame (bounded by the
+         * declared body size), or for this fragment if it is larger. */
+        new_capacity = message->body.len < AMQP_DEFAULT_FRAME_SIZE
+                           ? message->body.len
+                           : AMQP_DEFAULT_FRAME_SIZE;
+        if (new_capacity < needed) {
+          new_capacity = needed;
+        }
+      }
+      while (new_capacity < needed) {
+        if (new_capacity > message->body.len / 2) {
+          new_capacity = message->body.len;
+          break;
+        }
+        new_capacity *= 2;
+      }
+
+      new_body = realloc(message->body.bytes, new_capacity);
+      if (NULL == new_body) {
+        ret.reply_type = AMQP_RESPONSE_LIBRARY_EXCEPTION;
+        ret.library_error = AMQP_STATUS_NO_MEMORY;
+        goto error_out2;
+      }
+      message->body.bytes = new_body;
+      body_capacity = new_capacity;
+      body_read_ptr = (char *)message->body.bytes + body_read;
     }
 
     memcpy(body_read_ptr, frame.payload.body_fragment.bytes,
