@@ -94,6 +94,8 @@ if (WIN32)
   # Always use WinSock2 select() on Windows; amqp_socket.c does not include
   # poll.h on Windows and relies on select() exceptfds for non-blocking connect.
   set(HAVE_SELECT 1)
+  unset(HAVE_POLL CACHE)
+  unset(HAVE_POLL)
 else()
   cmake_push_check_state()
   set(CMAKE_REQUIRED_LIBRARIES ${SOCKET_LIBRARIES})
