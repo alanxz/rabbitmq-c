@@ -45,6 +45,9 @@ target_link_libraries(amqp_bind PRIVATE examples-common rabbitmq::rabbitmq)
 add_executable(amqp_listenq amqp_listenq.c)
 target_link_libraries(amqp_listenq PRIVATE examples-common rabbitmq::rabbitmq)
 
+add_executable(amqp_connection_blocked amqp_connection_blocked.c)
+target_link_libraries(amqp_connection_blocked PRIVATE examples-common rabbitmq::rabbitmq)
+
 if (ENABLE_SSL_SUPPORT)
   add_executable(amqp_ssl_connect amqp_ssl_connect.c)
   target_link_libraries(amqp_ssl_connect PRIVATE examples-common rabbitmq::rabbitmq)
