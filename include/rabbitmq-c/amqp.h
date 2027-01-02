@@ -1668,8 +1668,8 @@ amqp_rpc_reply_t AMQP_CALL amqp_get_rpc_reply(amqp_connection_state_t state);
  * amqp_login to complete connecting to the broker
  *
  * The library clears its own copies of the authentication information from the
- * connection's buffers once it has been sent. The strings passed in by the
- * caller are not modified.
+ * connection's buffers before returning, also when the login fails. The strings
+ * passed in by the caller are not modified.
  *
  * \param [in] state the connection object
  * \param [in] vhost the virtual host to connect to on the broker. The default
@@ -1739,6 +1739,10 @@ amqp_rpc_reply_t AMQP_CALL amqp_login(amqp_connection_state_t state,
  * This function is similar to amqp_login() and differs in that it provides a
  * way to pass client properties to the broker. This is commonly used to
  * negotiate newer protocol features as they are supported by the broker.
+ *
+ * The library clears its own copies of the authentication information from the
+ * connection's buffers before returning, also when the login fails. The strings
+ * passed in by the caller are not modified.
  *
  * \param [in] state the connection object
  * \param [in] vhost the virtual host to connect to on the broker. The default
