@@ -38,6 +38,20 @@ static char *stringify_bytes(amqp_bytes_t bytes) {
   return res;
 }
 
+static int count_routing_keys(const char *routing_key) {
+  int count = 0;
+  const char *p = routing_key;
+  while (*p != '\0') {
+    p += strspn(p, LISTEN_KEYS_DELIMITER);
+    if (*p == '\0') {
+      break;
+    }
+    count++;
+    p += strcspn(p, LISTEN_KEYS_DELIMITER);
+  }
+  return count;
+}
+
 static amqp_bytes_t setup_queue(amqp_connection_state_t conn, char *queue,
                                 char *exchange, char *routing_key, int declare,
                                 int exclusive) {
@@ -55,6 +69,11 @@ static amqp_bytes_t setup_queue(amqp_connection_state_t conn, char *queue,
             "--routing-key option requires an exchange name to be provided "
             "with --exchange\n");
     exit(1);
+  }
+
+  if (exchange && routing_key &&
+      count_routing_keys(routing_key) > MAX_LISTEN_KEYS) {
+    die("too many routing keys (maximum %d)", MAX_LISTEN_KEYS);
   }
 
   if (!queue || exchange || declare || exclusive) {
@@ -82,25 +101,38 @@ static amqp_bytes_t setup_queue(amqp_connection_state_t conn, char *queue,
     if (exchange) {
       amqp_bytes_t eb = amqp_cstring_bytes(exchange);
 
-      routing_tmp = strdup(routing_key);
-      if (NULL == routing_tmp) {
-        fprintf(stderr, "could not allocate memory to parse routing key\n");
-        exit(1);
+      if (routing_key) {
+        routing_tmp = strdup(routing_key);
+        if (NULL == routing_tmp) {
+          fprintf(stderr, "could not allocate memory to parse routing key\n");
+          exit(1);
+        }
+
+        for (routing_key_token = strtok_r(routing_tmp, LISTEN_KEYS_DELIMITER,
+                                          &routing_key_rest);
+             NULL != routing_key_token;
+             routing_key_token =
+                 strtok_r(NULL, LISTEN_KEYS_DELIMITER, &routing_key_rest)) {
+          if (routing_key_count >= MAX_LISTEN_KEYS) {
+            free(routing_tmp);
+            die("too many routing keys (maximum %d)", MAX_LISTEN_KEYS);
+          }
+          if (!amqp_queue_bind(conn, 1, queue_bytes, eb,
+                               cstring_bytes(routing_key_token),
+                               amqp_empty_table)) {
+            die_rpc(amqp_get_rpc_reply(conn), "queue.bind");
+          }
+          routing_key_count++;
+        }
+        free(routing_tmp);
       }
 
-      for (routing_key_token =
-               strtok_r(routing_tmp, LISTEN_KEYS_DELIMITER, &routing_key_rest);
-           NULL != routing_key_token && routing_key_count < MAX_LISTEN_KEYS - 1;
-           routing_key_token =
-               strtok_r(NULL, LISTEN_KEYS_DELIMITER, &routing_key_rest)) {
-
-        if (!amqp_queue_bind(conn, 1, queue_bytes, eb,
-                             cstring_bytes(routing_key_token),
+      if (routing_key_count == 0) {
+        if (!amqp_queue_bind(conn, 1, queue_bytes, eb, amqp_empty_bytes,
                              amqp_empty_table)) {
           die_rpc(amqp_get_rpc_reply(conn), "queue.bind");
         }
       }
-      free(routing_tmp);
     }
   }
 
