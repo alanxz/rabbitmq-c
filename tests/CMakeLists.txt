@@ -75,6 +75,10 @@ if (NOT WIN32)
   add_test(socket_close test_socket_close)
 endif()
 
+add_executable(test_consumer_cleanup test_consumer_cleanup.c)
+target_link_libraries(test_consumer_cleanup rabbitmq-static)
+add_test(consumer_cleanup test_consumer_cleanup)
+
 if (ENABLE_SSL_SUPPORT)
   add_executable(test_ssl_hostname test_ssl_hostname.c)
   target_link_libraries(test_ssl_hostname rabbitmq-static OpenSSL::SSL

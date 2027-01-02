@@ -2126,9 +2126,14 @@ typedef struct amqp_message_t_ {
  * \param [in,out] state the connection object
  * \param [in] channel the channel on which to read the message from
  * \param [in,out] message a pointer to a amqp_message_t object. Caller should
- *                 call amqp_message_destroy() when it is done using the
- *                 fields in the message object.  The caller is responsible for
- *                 allocating/destroying the amqp_message_t object itself.
+ *                 call amqp_destroy_message() when it is done using the
+ *                 fields in the message object after a successful call
+ *                 (AMQP_RESPONSE_NORMAL); calling it after any return from
+ *                 amqp_read_message() or more than once on the same object is a
+ *                 safe no-op. Destroying an uninitialized struct or both copies
+ *                 of a copied struct remains undefined behavior. The caller is
+ *                 responsible for allocating/destroying the amqp_message_t
+ *                 object itself.
  * \param [in] flags pass in 0. Currently unused.
  * \returns a amqp_rpc_reply_t object. ret.reply_type == AMQP_RESPONSE_NORMAL on
  * success.
@@ -2185,8 +2190,13 @@ typedef struct amqp_envelope_t_ {
  * \param [in,out] state the connection object
  * \param [in,out] envelope a pointer to a amqp_envelope_t object. Caller
  *                 should call #amqp_destroy_envelope() when it is done using
- *                 the fields in the envelope object. The caller is responsible
- *                 for allocating/destroying the amqp_envelope_t object itself.
+ *                 the fields in the envelope object after a successful call
+ *                 (AMQP_RESPONSE_NORMAL); calling it after any return from
+ *                 amqp_consume_message() or more than once on the same object
+ *                 is a safe no-op. Destroying an uninitialized struct or both
+ *                 copies of a copied struct remains undefined behavior. The
+ *                 caller is responsible for allocating/destroying the
+ *                 amqp_envelope_t object itself.
  * \param [in] timeout a timeout to wait for a message delivery. Passing in
  *             NULL will result in blocking behavior.
  * \param [in] flags pass in 0. Currently unused.
