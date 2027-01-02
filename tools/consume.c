@@ -187,7 +187,8 @@ int main(int argc, const char **argv) {
       {"routing-key", 'r', POPT_ARG_STRING, &routing_key, 0,
        "the routing key to bind with", "routing key"},
       {"declare", 'd', POPT_ARG_NONE, &declare, 0,
-       "declare an exclusive queue (deprecated, use --exclusive instead)",
+       "declare an auto-delete queue (deprecated; use --exclusive for an "
+       "exclusive queue)",
        NULL},
       {"exclusive", 'x', POPT_ARG_NONE, &exclusive, 0,
        "declare the queue as exclusive", NULL},

@@ -78,9 +78,9 @@
                         If the <option>--queue</option> option is
                         omitted, the AMQP server will assign a unique
                         name to the queue, and that server-assigned
-                        name will be dixsplayed on stderr; this case
-                        implies that an exclusive queue should be
-                        declared.
+                        name will be displayed on stderr; in this case a
+                        new auto-delete queue is declared (exclusive only
+                        if <option>--exclusive</option> is given).
                     </para>
                 </listitem>
             </varlistentry>
@@ -89,12 +89,11 @@
                 <term><option>--exchange</option>=<replaceable class="parameter">exchange name</replaceable></term>
                 <listitem>
                     <para>
-                        Specifies that an exclusive queue should
-                        be declared, and bound to the given exchange.
-                        The specified exchange should already exist
-                        unless the <option>--exchange-type</option>
-                        option is used to request the creation of an
-                        exchange.
+                        Specifies that a new auto-delete queue should be
+                        declared (exclusive only if
+                        <option>--exclusive</option> is given), and
+                        bound to the given exchange. The specified
+                        exchange must already exist.
                     </para>
                 </listitem>
             </varlistentry>
@@ -113,14 +112,14 @@
                 <term><option>--declare</option></term>
                 <listitem>
                     <para>
-                        Forces an exclusive queue to be declared,
+                        Forces an auto-delete queue to be declared,
                         even when it otherwise would not be.  That is,
                         when a queue name is specified with the
                         <option>--queue</option> option, but no
                         binding to an exchange is requested with the
                         <option>--exchange</option> option.
                         Note: this option is deprecated and may be
-                        removed in a future version, use the
+                        removed in a future version; use the
                         <option>--exclusive</option> option to
                         explicitly declare an exclusive queue.
                     </para>
@@ -139,7 +138,7 @@
             </varlistentry>
             <varlistentry>
                 <term><option>-A</option></term>
-                <term><option>--no-ack</option>=<replaceable class="parameter">routing key</replaceable></term>
+                <term><option>--no-ack</option></term>
                 <listitem>
                     <para>
                         Enable <quote>no ack</quote> mode: The AMQP
@@ -199,7 +198,7 @@
             </varlistentry>
 
             <varlistentry>
-                <term>Bind a new exclusive queue to an
+                <term>Bind a new auto-delete queue to an
                 exchange <quote><systemitem
                 class="resource">myexch</systemitem></quote>, and send
                 each message body to the script
