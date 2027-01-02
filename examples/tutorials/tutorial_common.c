@@ -8,9 +8,11 @@
 #include "tutorial_common.h"
 
 #ifdef _WIN32
+#include <process.h>
 #include <windows.h>
 #else
 #include <time.h>
+#include <unistd.h>
 #endif
 #include <limits.h>
 #include <signal.h>
@@ -425,5 +427,13 @@ void tutorial_sleep_ms(unsigned int ms) {
   ts.tv_sec = ms / 1000;
   ts.tv_nsec = (long)(ms % 1000) * 1000000L;
   nanosleep(&ts, NULL);
+#endif
+}
+
+unsigned long tutorial_pid(void) {
+#ifdef _WIN32
+  return (unsigned long)_getpid();
+#else
+  return (unsigned long)getpid();
 #endif
 }

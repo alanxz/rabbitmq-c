@@ -115,6 +115,9 @@ tutorial_wait_result tutorial_wait_for_message(amqp_connection_state_t conn,
 /* Sleeps for the given number of milliseconds. */
 void tutorial_sleep_ms(unsigned int ms);
 
+/* Returns the current process ID. */
+unsigned long tutorial_pid(void);
+
 /*
  * Installs a SIGINT/SIGTERM handler that sets the flag returned by
  * tutorial_interrupted(). Long running examples poll it so they can shut down
