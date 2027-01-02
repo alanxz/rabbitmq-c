@@ -168,7 +168,7 @@ static int amqp_ssl_socket_open(void *base, const char *host, int port,
 
   status = amqp_time_from_now(&deadline, timeout);
   if (AMQP_STATUS_OK != status) {
-    return status;
+    goto error_out1;
   }
 
   self->sockfd = amqp_open_socket_inner(host, port, deadline);
@@ -288,23 +288,28 @@ error_out1:
 
 static int amqp_ssl_socket_close(void *base, amqp_socket_close_enum force) {
   struct amqp_ssl_socket_t *self = (struct amqp_ssl_socket_t *)base;
+  int sockfd;
 
   if (-1 == self->sockfd) {
     return AMQP_STATUS_SOCKET_CLOSED;
   }
 
-  if (AMQP_SC_NONE == force) {
-    /* don't try too hard to shutdown the connection */
-    SSL_shutdown(self->ssl);
+  sockfd = self->sockfd;
+  self->sockfd = -1;
+
+  if (self->ssl) {
+    if (AMQP_SC_NONE == force) {
+      /* don't try too hard to shutdown the connection */
+      SSL_shutdown(self->ssl);
+    }
+
+    SSL_free(self->ssl);
+    self->ssl = NULL;
   }
 
-  SSL_free(self->ssl);
-  self->ssl = NULL;
-
-  if (amqp_os_socket_close(self->sockfd)) {
+  if (amqp_os_socket_close(sockfd)) {
     return AMQP_STATUS_SOCKET_ERROR;
   }
-  self->sockfd = -1;
 
   return AMQP_STATUS_OK;
 }

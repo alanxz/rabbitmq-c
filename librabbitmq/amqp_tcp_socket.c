@@ -161,14 +161,17 @@ static int amqp_tcp_socket_open(void *base, const char *host, int port,
 static int amqp_tcp_socket_close(void *base,
                                  AMQP_UNUSED amqp_socket_close_enum force) {
   struct amqp_tcp_socket_t *self = (struct amqp_tcp_socket_t *)base;
+  int sockfd;
   if (-1 == self->sockfd) {
     return AMQP_STATUS_SOCKET_CLOSED;
   }
 
-  if (amqp_os_socket_close(self->sockfd)) {
+  sockfd = self->sockfd;
+  self->sockfd = -1;
+
+  if (amqp_os_socket_close(sockfd)) {
     return AMQP_STATUS_SOCKET_ERROR;
   }
-  self->sockfd = -1;
 
   return AMQP_STATUS_OK;
 }

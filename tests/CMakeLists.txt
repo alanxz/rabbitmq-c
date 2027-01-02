@@ -65,6 +65,16 @@ add_executable(test_read_message_body_size test_read_message_body_size.c)
 target_link_libraries(test_read_message_body_size rabbitmq-static)
 add_test(read_message_body_size test_read_message_body_size)
 
+if (NOT WIN32)
+  add_executable(test_socket_close test_socket_close.c)
+  target_link_libraries(test_socket_close rabbitmq-static)
+  if (ENABLE_SSL_SUPPORT)
+    target_link_libraries(test_socket_close OpenSSL::SSL OpenSSL::Crypto)
+    target_compile_definitions(test_socket_close PRIVATE WITH_SSL=1)
+  endif()
+  add_test(socket_close test_socket_close)
+endif()
+
 if (ENABLE_SSL_SUPPORT)
   add_executable(test_ssl_hostname test_ssl_hostname.c)
   target_link_libraries(test_ssl_hostname rabbitmq-static OpenSSL::SSL
