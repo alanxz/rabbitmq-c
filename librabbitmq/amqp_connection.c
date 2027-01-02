@@ -136,12 +136,12 @@ int amqp_tune_connection(amqp_connection_state_t state, int channel_max,
     return res;
   }
 
-  state->outbound_buffer.len = frame_max;
   newbuf = realloc(state->outbound_buffer.bytes, frame_max);
   if (newbuf == NULL) {
     return AMQP_STATUS_NO_MEMORY;
   }
   state->outbound_buffer.bytes = newbuf;
+  state->outbound_buffer.len = frame_max;
 
   return AMQP_STATUS_OK;
 }
