@@ -1234,6 +1234,17 @@ error_out:
   return res;
 }
 
+/* Writes through a volatile pointer so that the compiler cannot drop the
+ * stores when the memory is not read again. */
+static void secure_zero(void *ptr, size_t len) {
+  volatile unsigned char *p = ptr;
+
+  while (len > 0) {
+    *p++ = 0;
+    len--;
+  }
+}
+
 static amqp_rpc_reply_t amqp_login_inner(amqp_connection_state_t state,
                                          char const *vhost, int channel_max,
                                          int frame_max, int heartbeat,
@@ -1369,6 +1380,7 @@ static amqp_rpc_reply_t amqp_login_inner(amqp_connection_state_t state,
           amqp_merge_capabilities(&default_table, client_properties,
                                   &merged_properties, &state->properties_pool);
       if (AMQP_STATUS_OK != res) {
+        secure_zero(response_bytes.bytes, response_bytes.len);
         goto error_res;
       }
       state->client_properties = merged_properties;
@@ -1381,6 +1393,13 @@ static amqp_rpc_reply_t amqp_login_inner(amqp_connection_state_t state,
 
     res = amqp_send_method_inner(state, 0, AMQP_CONNECTION_START_OK_METHOD, &s,
                                  AMQP_SF_NONE, deadline);
+
+    /* Clear both copies of the credentials whether or not the send worked. This
+     * has to come before amqp_release_buffers(), which may free response_bytes,
+     * and amqp_tune_connection(), which may move outbound_buffer. */
+    secure_zero(response_bytes.bytes, response_bytes.len);
+    secure_zero(state->outbound_buffer.bytes, state->outbound_buffer.len);
+
     if (res < 0) {
       goto error_res;
     }

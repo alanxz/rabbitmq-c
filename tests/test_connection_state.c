@@ -6,7 +6,9 @@
  *    recycled pool so they are not overwritten by later channel 0 frames or
  *    freed after login when large_blocks are used.
  * 2. amqp_simple_wait_frame_on_channel() must unlink only the matching queued
- *    frame node and keep last_queued_frame consistent. */
+ *    frame node and keep last_queued_frame consistent.
+ * 3. The SASL response must not be left behind in channel 0's pool or in
+ *    outbound_buffer after login, whether login succeeds or fails. */
 
 #include "amqp_private.h"
 #include "amqp_socket.h"
@@ -16,16 +18,40 @@
 #include <stdlib.h>
 #include <string.h>
 
+static const char test_password[] = "correct-horse-battery-staple";
+
 struct mock_socket_t {
   const struct amqp_socket_class_t *klass;
   uint8_t *data;
   size_t size;
   size_t offset;
+  int password_sent;
+  int fail_password_send;
 };
 
-static ssize_t mock_socket_send(AMQP_UNUSED void *base,
-                                AMQP_UNUSED const void *buf, size_t len,
+static int contains_password(const void *buf, size_t len) {
+  const size_t password_len = sizeof(test_password) - 1;
+  const char *p = buf;
+  size_t i;
+
+  for (i = 0; i + password_len <= len; i++) {
+    if (0 == memcmp(p + i, test_password, password_len)) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static ssize_t mock_socket_send(void *base, const void *buf, size_t len,
                                 AMQP_UNUSED int flags) {
+  struct mock_socket_t *self = (struct mock_socket_t *)base;
+
+  if (contains_password(buf, len)) {
+    self->password_sent = 1;
+    if (self->fail_password_send) {
+      return AMQP_STATUS_SOCKET_CLOSED;
+    }
+  }
   return (ssize_t)len;
 }
 
@@ -309,6 +335,63 @@ static void test_client_properties_survive_many_entries(void) {
   amqp_destroy_connection(conn);
 }
 
+static void expect_no_password_in_channel0_pool(amqp_connection_state_t conn) {
+  amqp_pool_t *pool = amqp_get_channel_pool(conn, 0);
+  int i;
+
+  if (pool == NULL || pool->pages.num_blocks == 0) {
+    fprintf(stderr, "expected channel 0 to have a pool page\n");
+    abort();
+  }
+  for (i = 0; i < pool->pages.num_blocks; i++) {
+    if (contains_password(pool->pages.blocklist[i], pool->pagesize)) {
+      fprintf(stderr, "password left in channel 0 pool page %d\n", i);
+      abort();
+    }
+  }
+}
+
+static void test_login_clears_credentials(int fail_send) {
+  amqp_connection_state_t conn = new_mock_connection();
+  struct mock_socket_t *sock = (struct mock_socket_t *)amqp_get_socket(conn);
+  amqp_rpc_reply_t reply;
+
+  sock->fail_password_send = fail_send;
+
+  /* frame_max matches the initial outbound_buffer size, so that tuning the
+   * connection does not add uninitialized bytes to it. */
+  reply = amqp_login(conn, "/", 0, 65536, 0, AMQP_SASL_METHOD_PLAIN, "guest",
+                     test_password);
+  if (fail_send) {
+    if (reply.reply_type != AMQP_RESPONSE_LIBRARY_EXCEPTION ||
+        reply.library_error != AMQP_STATUS_SOCKET_CLOSED) {
+      fprintf(stderr,
+              "expected AMQP_STATUS_SOCKET_CLOSED (%d), got reply_type=%d "
+              "library_error=%d\n",
+              AMQP_STATUS_SOCKET_CLOSED, (int)reply.reply_type,
+              reply.library_error);
+      abort();
+    }
+  } else if (reply.reply_type != AMQP_RESPONSE_NORMAL) {
+    fprintf(stderr, "login failed: reply_type=%d library_error=%d\n",
+            (int)reply.reply_type, reply.library_error);
+    abort();
+  }
+
+  if (!sock->password_sent) {
+    fprintf(stderr, "password was not seen in the outgoing frames\n");
+    abort();
+  }
+  if (contains_password(conn->outbound_buffer.bytes,
+                        conn->outbound_buffer.len)) {
+    fprintf(stderr, "password left in outbound_buffer\n");
+    abort();
+  }
+  expect_no_password_in_channel0_pool(conn);
+
+  amqp_destroy_connection(conn);
+}
+
 static void test_client_properties_empty_on_invalid_property(void) {
   amqp_connection_state_t conn = new_mock_connection();
   amqp_table_entry_t entries[2];
@@ -323,7 +406,8 @@ static void test_client_properties_empty_on_invalid_property(void) {
   props.entries = entries;
 
   reply = amqp_login_with_properties(conn, "/", 0, 131072, 0, &props,
-                                     AMQP_SASL_METHOD_PLAIN, "guest", "guest");
+                                     AMQP_SASL_METHOD_PLAIN, "guest",
+                                     test_password);
   if (reply.reply_type != AMQP_RESPONSE_LIBRARY_EXCEPTION ||
       reply.library_error != AMQP_STATUS_INVALID_PARAMETER) {
     fprintf(stderr,
@@ -342,6 +426,8 @@ static void test_client_properties_empty_on_invalid_property(void) {
             cp ? cp->num_entries : -1, cp ? (void *)cp->entries : NULL);
     abort();
   }
+
+  expect_no_password_in_channel0_pool(conn);
 
   amqp_destroy_connection(conn);
 }
@@ -505,6 +591,8 @@ int main(void) {
   test_client_properties_survive_channel0_overwrite();
   test_client_properties_survive_many_entries();
   test_client_properties_empty_on_invalid_property();
+  test_login_clears_credentials(0);
+  test_login_clears_credentials(1);
   test_queued_frames_preserved();
   return 0;
 }
