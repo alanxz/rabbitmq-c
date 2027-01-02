@@ -61,13 +61,12 @@ static ssize_t amqp_tcp_socket_send(void *base, const void *buf, size_t len,
   } else if (!(flags & AMQP_SF_MORE) && self->state & AMQP_SF_MORE) {
     int zero = 0;
     res =
-        setsockopt(self->sockfd, IPPROTO_TCP, TCP_NOPUSH, &zero, sizeof(&zero));
+        setsockopt(self->sockfd, IPPROTO_TCP, TCP_NOPUSH, &zero, sizeof(zero));
     if (0 != res) {
       self->internal_error = res;
-      res = AMQP_STATUS_SOCKET_ERROR;
-    } else {
-      self->state &= ~AMQP_SF_MORE;
+      return AMQP_STATUS_SOCKET_ERROR;
     }
+    self->state &= ~AMQP_SF_MORE;
   }
 #endif
 
