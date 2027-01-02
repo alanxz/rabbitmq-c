@@ -39,6 +39,13 @@ int tutorial_bytes_len(amqp_bytes_t bytes);
 char const *tutorial_bytes_ptr(amqp_bytes_t bytes);
 
 /*
+ * Joins argv[first..argc) with spaces into a newly allocated string, or
+ * duplicates `fallback` if first >= argc. Caller must free() the result.
+ */
+char *tutorial_join_args(int first, int argc, char const *const *argv,
+                         const char *fallback);
+
+/*
  * Returns the broker URL: the first command line argument if present, else the
  * RABBITMQ_URL environment variable, else the RabbitMQ default
  * "amqp://guest:guest@localhost:5672/%2F".

@@ -14,6 +14,7 @@
 #endif
 #include <limits.h>
 #include <signal.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,6 +47,52 @@ static char *dup_string(const char *s) {
     memcpy(copy, s, len);
   }
   return copy;
+}
+
+char *tutorial_join_args(int first, int argc, char const *const *argv,
+                         const char *fallback) {
+  size_t len = 0;
+  char *out;
+  char *p;
+  int i;
+
+  if (first >= argc) {
+    return dup_string(fallback);
+  }
+
+  for (i = first; i < argc; i++) {
+    size_t part_len = strlen(argv[i]);
+    if (i > first) {
+      if (len == SIZE_MAX) {
+        return NULL;
+      }
+      len++;
+    }
+    if (part_len > SIZE_MAX - len) {
+      return NULL;
+    }
+    len += part_len;
+  }
+  if (len == SIZE_MAX) {
+    return NULL;
+  }
+
+  out = malloc(len + 1);
+  if (out == NULL) {
+    return NULL;
+  }
+
+  p = out;
+  for (i = first; i < argc; i++) {
+    size_t part_len = strlen(argv[i]);
+    if (i > first) {
+      *p++ = ' ';
+    }
+    memcpy(p, argv[i], part_len);
+    p += part_len;
+  }
+  *p = '\0';
+  return out;
 }
 
 int tutorial_bytes_len(amqp_bytes_t bytes) {
