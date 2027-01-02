@@ -78,25 +78,37 @@ Installing the library and optionally specifying a prefix can be done with:
 
 More information on CMake can be found on its FAQ (http://www.cmake.org/Wiki/CMake_FAQ)
 
-Other interesting flags that can be passed to CMake:
+Other interesting flags that can be passed to CMake ("requires ..." means CMake
+fails at configure time when the option is `ON` and the dependency is missing;
+note that `ENABLE_SSL_SUPPORT` defaults to `ON`, so building without OpenSSL
+requires `-DENABLE_SSL_SUPPORT=OFF`):
 
 * `BUILD_EXAMPLES=ON/OFF` toggles building the examples. OFF by default.
 * `BUILD_SHARED_LIBS=ON/OFF` toggles building rabbitmq-c as a shared library.
    ON by default.
 * `BUILD_STATIC_LIBS=ON/OFF` toggles building rabbitmq-c as a static library.
    ON by default.
-* `BUILD_TESTING=ON/OFF` toggles building test code. ON by default.
-* `BUILD_TOOLS=ON/OFF` toggles building the command line tools. By default
-   this is ON if the build system can find the POpt header and library.
+* `INSTALL_STATIC_LIBS=ON/OFF` toggles installing rabbitmq-c as a static
+   library. ON by default.
+* `BUILD_TESTING=ON/OFF` toggles building test code. ON by default when
+   rabbitmq-c is built as the top-level project (requires
+   `BUILD_STATIC_LIBS=ON`).
+* `BUILD_TOOLS=ON/OFF` toggles building the command line tools. OFF by default
+   (requires POpt v1.14 or newer; the version check requires `pkg-config` and
+   `popt.pc`).
 * `BUILD_TOOLS_DOCS=ON/OFF` toggles building the man pages for the command line
-   tools. By default this is ON if BUILD_TOOLS is ON and the build system can
-   find the XmlTo utility.
-* `ENABLE_SSL_SUPPORT=ON/OFF` toggles building rabbitmq-c with SSL support. By
-   default this is ON if the OpenSSL headers and library can be found.
+   tools. OFF by default (requires `BUILD_TOOLS=ON` and XmlTo).
+* `ENABLE_SSL_SUPPORT=ON/OFF` toggles building rabbitmq-c with SSL support. ON
+   by default (requires OpenSSL v1.1.1+ or BoringSSL).
+* `ENABLE_SSL_ENGINE_API=ON/OFF` toggles support for the deprecated OpenSSL
+   ENGINE API (only available when `ENABLE_SSL_SUPPORT=ON`). ON by default when
+   OpenSSL provides `ENGINE_new` in `openssl/engine.h`, OFF otherwise.
 * `BUILD_API_DOCS=ON/OFF` - toggles building the Doxygen API documentation, by
    default this is OFF
 * `RUN_SYSTEM_TESTS=ON/OFF` toggles building the system tests (i.e. tests requiring 
    an accessible RabbitMQ server instance on localhost), by default this is OFF
+* `BUILD_OSSFUZZ=ON/OFF` toggles building the OSS-Fuzz targets. OFF by default
+   (requires `BUILD_STATIC_LIBS=ON`).
 
 ## Building RabbitMQ - Using vcpkg
 
