@@ -3,6 +3,7 @@
 
 #include "common.h"
 #ifdef WITH_SSL
+#include "tools_config.h"
 #include <rabbitmq-c/ssl_socket.h>
 #endif
 #include <errno.h>
@@ -133,7 +134,8 @@ static int amqp_heartbeat = 0;
 static char *amqp_authfile;
 #ifdef WITH_SSL
 static int amqp_ssl = 0;
-static char *amqp_cacert = "/etc/ssl/certs/cacert.pem";
+static char default_cacert[] = AMQP_TOOLS_DEFAULT_CACERT;
+static char *amqp_cacert = default_cacert;
 static char *amqp_key = NULL;
 static char *amqp_cert = NULL;
 static int amqp_no_default_cert_paths = 0;
@@ -158,7 +160,7 @@ struct poptOption connect_options[] = {
      "path to file containing username/password for authentication", "file"},
 #ifdef WITH_SSL
     {"ssl", 0, POPT_ARG_NONE, &amqp_ssl, 0, "connect over SSL/TLS", NULL},
-    {"cacert", 0, POPT_ARG_STRING, &amqp_cacert, 0,
+    {"cacert", 0, POPT_ARG_STRING | POPT_ARGFLAG_SHOW_DEFAULT, &amqp_cacert, 0,
      "path to the CA certificate file", "cacert.pem"},
     {"key", 0, POPT_ARG_STRING, &amqp_key, 0,
      "path to the client private key file", "key.pem"},
@@ -289,6 +291,9 @@ static void init_connection_info(struct amqp_connection_info *ci) {
           " but the --url option does not");
     } else {
       ci->ssl = 1;
+      if (!amqp_server) {
+        ci->port = 5671;
+      }
     }
   }
 #endif
@@ -358,8 +363,18 @@ amqp_connection_state_t make_connection(void) {
     if (!socket) {
       die("creating SSL/TLS socket");
     }
-    if (amqp_cacert) {
-      amqp_ssl_socket_set_cacert(socket, amqp_cacert);
+    if (amqp_cacert && amqp_cacert[0] != '\0') {
+      status = amqp_ssl_socket_set_cacert(socket, amqp_cacert);
+      if (status != AMQP_STATUS_OK) {
+        if (amqp_cacert != default_cacert) {
+          die_amqp_error(status, "setting CA certificate '%s'", amqp_cacert);
+        }
+        if (amqp_no_default_cert_paths) {
+          fprintf(stderr,
+                  "Warning: failed to load default CA certificate '%s'\n",
+                  amqp_cacert);
+        }
+      }
     }
     if (amqp_key) {
       amqp_ssl_socket_set_key(socket, amqp_cert, amqp_key);

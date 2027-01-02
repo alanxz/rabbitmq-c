@@ -1,0 +1,9 @@
+// Copyright 2007 - 2027, Alan Antonuk and the rabbitmq-c contributors.
+// SPDX-License-Identifier: mit
+
+#ifndef LIBRABBITMQ_TOOLS_CONFIG_H
+#define LIBRABBITMQ_TOOLS_CONFIG_H
+
+#define AMQP_TOOLS_DEFAULT_CACERT "@AMQP_TOOLS_DEFAULT_CACERT_ESCAPED@"
+
+#endif /* LIBRABBITMQ_TOOLS_CONFIG_H */

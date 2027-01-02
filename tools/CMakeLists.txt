@@ -17,7 +17,16 @@ if(WIN32)
   win32/compat.c)
 endif()
 if(ENABLE_SSL_SUPPORT)
+  set(AMQP_TOOLS_DEFAULT_CACERT "/etc/ssl/certs/cacert.pem" CACHE STRING
+      "Default CA certificate file path for CLI tools")
+  string(REPLACE "\\" "\\\\" AMQP_TOOLS_DEFAULT_CACERT_ESCAPED "${AMQP_TOOLS_DEFAULT_CACERT}")
+  string(REPLACE "\"" "\\\"" AMQP_TOOLS_DEFAULT_CACERT_ESCAPED "${AMQP_TOOLS_DEFAULT_CACERT_ESCAPED}")
+  configure_file(
+    ${CMAKE_CURRENT_SOURCE_DIR}/tools_config.h.in
+    ${CMAKE_CURRENT_BINARY_DIR}/tools_config.h
+    @ONLY)
   target_compile_definitions(tools-common PRIVATE -DWITH_SSL=1)
+  target_include_directories(tools-common PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 endif()
 target_include_directories(tools-common PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(tools-common PRIVATE rabbitmq::rabbitmq PUBLIC popt::popt)
@@ -53,13 +62,30 @@ if (BUILD_TOOLS_DOCS)
     )
 
   file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/doc)
-  set(XMLTO_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/doc/man-date.ent)
+  set(XMLTO_DEPENDS
+    ${CMAKE_CURRENT_BINARY_DIR}/doc/man-date.ent
+    ${CMAKE_CURRENT_BINARY_DIR}/doc/cacert-default.ent)
   STRING(TIMESTAMP BUILD_DATE "%Y-%m-%d" UTC)
   add_custom_command(
-          OUTPUT ${XMLTO_DEPENDS}
-         COMMAND echo ${BUILD_DATE} > ${XMLTO_DEPENDS}
+          OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/doc/man-date.ent
+         COMMAND echo ${BUILD_DATE} > ${CMAKE_CURRENT_BINARY_DIR}/doc/man-date.ent
           VERBATIM
           )
+
+  if(ENABLE_SSL_SUPPORT AND NOT "${AMQP_TOOLS_DEFAULT_CACERT}" STREQUAL "")
+    string(REPLACE "&" "&amp;" AMQP_TOOLS_DEFAULT_CACERT_XML "${AMQP_TOOLS_DEFAULT_CACERT}")
+    string(REPLACE "<" "&lt;" AMQP_TOOLS_DEFAULT_CACERT_XML "${AMQP_TOOLS_DEFAULT_CACERT_XML}")
+    string(REPLACE ">" "&gt;" AMQP_TOOLS_DEFAULT_CACERT_XML "${AMQP_TOOLS_DEFAULT_CACERT_XML}")
+    set(CACERT_DOC_DESC "<filename>${AMQP_TOOLS_DEFAULT_CACERT_XML}</filename>")
+  elseif(ENABLE_SSL_SUPPORT)
+    set(CACERT_DOC_DESC "none; disabled at build time")
+  else()
+    set(CACERT_DOC_DESC "<filename>/etc/ssl/certs/cacert.pem</filename>")
+  endif()
+  configure_file(
+    ${CMAKE_CURRENT_SOURCE_DIR}/doc/cacert-default.ent.in
+    ${CMAKE_CURRENT_BINARY_DIR}/doc/cacert-default.ent
+    @ONLY)
 
   set(XMLTO_COMMAND_ARGS --skip-validation --searchpath "${CMAKE_CURRENT_BINARY_DIR}/doc")
 

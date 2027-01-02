@@ -2,6 +2,7 @@
 <!DOCTYPE refentry PUBLIC "-//OASIS//DTD DocBook XML V4.5//EN" "http://www.docbook.org/xml/4.5/docbookx.dtd"
 [
 <!ENTITY date SYSTEM "man-date.ent" >
+<!ENTITY cacert-default SYSTEM "cacert-default.ent" >
 ]
 >
 <refentry lang="en">
@@ -57,7 +58,7 @@
                         The host name (or address) to connect to.
                         Defaults to localhost.  The port number may
                         also be specified; if omitted, it defaults to
-                        the standard AMQP port number (5672).
+                        5672 (or 5671 when <option>--ssl</option> is used).
                     </para>
                 </listitem>
             </varlistentry>
@@ -79,10 +80,97 @@
                 </listitem>
             </varlistentry>
             <varlistentry>
+                <term><option>--port</option>=<replaceable class="parameter">port</replaceable></term>
+                <listitem>
+                    <para>
+                        The port number to connect on. Defaults to 5672
+                        (or 5671 when <option>--ssl</option> is used).
+                    </para>
+                </listitem>
+            </varlistentry>
+            <varlistentry>
                 <term><option>--password</option>=<replaceable class="parameter">password</replaceable></term>
                 <listitem>
                     <para>
                         The password to authenticate to the AMQP server with.  Defaults to <literal>guest</literal>.
+                    </para>
+                </listitem>
+            </varlistentry>
+            <varlistentry>
+                <term><option>--heartbeat</option>=<replaceable class="parameter">heartbeat</replaceable></term>
+                <listitem>
+                    <para>
+                        The heartbeat interval in seconds. Set to 0 to disable
+                        heartbeats (the default).
+                    </para>
+                </listitem>
+            </varlistentry>
+            <varlistentry>
+                <term><option>--authfile</option>=<replaceable class="parameter">file</replaceable></term>
+                <listitem>
+                    <para>
+                        Path to a file containing <literal>username:</literal>
+                        and <literal>password:</literal> lines to use for
+                        authentication.
+                    </para>
+                </listitem>
+            </varlistentry>
+            <varlistentry>
+                <term><option>--ssl</option></term>
+                <listitem>
+                    <para>
+                        Connect over SSL/TLS. Only available when built with
+                        SSL/TLS support.
+                    </para>
+                </listitem>
+            </varlistentry>
+            <varlistentry>
+                <term><option>--cacert</option>=<replaceable class="parameter">cacert.pem</replaceable></term>
+                <listitem>
+                    <para>
+                        Path to the CA certificate file used to verify the
+                        server certificate when connecting over SSL/TLS.
+                        Default in this build: &cacert-default; (configured at
+                        build time via the CMake option
+                        <option>AMQP_TOOLS_DEFAULT_CACERT</option>; upstream
+                        default is <filename>/etc/ssl/certs/cacert.pem</filename>).
+                        Set to an empty string at build time or pass
+                        <option>--cacert=""</option> at runtime to skip loading
+                        a CA file and rely solely on the default verification
+                        paths. Only available when built with SSL/TLS support.
+                    </para>
+                </listitem>
+            </varlistentry>
+            <varlistentry>
+                <term><option>--key</option>=<replaceable class="parameter">key.pem</replaceable></term>
+                <listitem>
+                    <para>
+                        Path to the client private key file for SSL/TLS client
+                        authentication. Must be used together with
+                        <option>--cert</option>. Only available when built with
+                        SSL/TLS support.
+                    </para>
+                </listitem>
+            </varlistentry>
+            <varlistentry>
+                <term><option>--cert</option>=<replaceable class="parameter">cert.pem</replaceable></term>
+                <listitem>
+                    <para>
+                        Path to the client certificate file for SSL/TLS client
+                        authentication. Must be used together with
+                        <option>--key</option> (<option>--cert</option> alone is
+                        ignored). Only available when built with SSL/TLS
+                        support.
+                    </para>
+                </listitem>
+            </varlistentry>
+            <varlistentry>
+                <term><option>--no-default-cert-paths</option></term>
+                <listitem>
+                    <para>
+                        Do not load the system default SSL/TLS certificate
+                        verification paths. Only available when built with
+                        SSL/TLS support.
                     </para>
                 </listitem>
             </varlistentry>
