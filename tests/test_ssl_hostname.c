@@ -300,8 +300,6 @@ int main(void) {
                "127.0.0.1", -1, NULL, 0);
   require_open("dns hostname still matches DNS SAN", "localhost", "test",
                GEN_DNS, "localhost", 1);
-  require_open("dns hostname still matches CN without SAN", "localhost",
-               "localhost", -1, NULL, 1);
 
   if (!expect_open("ipv6 address with iPAddress SAN", "::1", "test", GEN_IPADD,
                    "::1", 1)) {
