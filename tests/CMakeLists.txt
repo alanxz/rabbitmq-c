@@ -79,6 +79,14 @@ add_executable(test_consumer_cleanup test_consumer_cleanup.c)
 target_link_libraries(test_consumer_cleanup rabbitmq-static)
 add_test(consumer_cleanup test_consumer_cleanup)
 
+add_executable(test_try_recv test_try_recv.c)
+target_link_libraries(test_try_recv rabbitmq-static)
+if (ENABLE_SSL_SUPPORT)
+  target_link_libraries(test_try_recv OpenSSL::SSL OpenSSL::Crypto)
+  target_compile_definitions(test_try_recv PRIVATE WITH_SSL=1)
+endif()
+add_test(try_recv test_try_recv)
+
 if (ENABLE_SSL_SUPPORT)
   add_executable(test_ssl_hostname test_ssl_hostname.c)
   target_link_libraries(test_ssl_hostname rabbitmq-static OpenSSL::SSL
