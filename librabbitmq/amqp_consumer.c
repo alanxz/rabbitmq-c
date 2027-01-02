@@ -91,13 +91,17 @@ static int amqp_basic_properties_clone(amqp_basic_properties_t *original,
 void amqp_destroy_message(amqp_message_t *message) {
   empty_amqp_pool(&message->pool);
   amqp_bytes_free(message->body);
+  message->body = amqp_empty_bytes;
 }
 
 void amqp_destroy_envelope(amqp_envelope_t *envelope) {
   amqp_destroy_message(&envelope->message);
   amqp_bytes_free(envelope->routing_key);
+  envelope->routing_key = amqp_empty_bytes;
   amqp_bytes_free(envelope->exchange);
+  envelope->exchange = amqp_empty_bytes;
   amqp_bytes_free(envelope->consumer_tag);
+  envelope->consumer_tag = amqp_empty_bytes;
 }
 
 static int amqp_bytes_malloc_dup_failed(amqp_bytes_t bytes) {
@@ -160,9 +164,7 @@ amqp_rpc_reply_t amqp_consume_message(amqp_connection_state_t state,
   return ret;
 
 error_out2:
-  amqp_bytes_free(envelope->routing_key);
-  amqp_bytes_free(envelope->exchange);
-  amqp_bytes_free(envelope->consumer_tag);
+  amqp_destroy_envelope(envelope);
 error_out1:
   return ret;
 }
@@ -326,6 +328,7 @@ amqp_rpc_reply_t amqp_read_message(amqp_connection_state_t state,
 
 error_out2:
   amqp_bytes_free(message->body);
+  message->body = amqp_empty_bytes;
 error_out3:
   empty_amqp_pool(&message->pool);
 error_out1:
